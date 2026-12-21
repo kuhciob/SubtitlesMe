@@ -1,0 +1,38 @@
+<!DOCTYPE html>
+<html lang="uk">
+<head>
+  <meta charset="utf-8">
+  <title>SubtitlesMe — PlayerJS-like layout</title>
+  <style>
+    body{margin:0;background:#1a1a1a;color:#ddd;font:14px Arial,sans-serif}
+    .page{width:1000px;margin:20px auto;display:flex;gap:20px}
+    .main{flex:1;min-width:0}
+    .side{width:200px;background:#2a2a2a;padding:10px}
+    /* like HDRezka: fixed-size player, video absolutely fills it, own controls on top */
+    #cdnplayer{position:relative;width:780px;height:440px;background:#000;overflow:hidden}
+    #cdnplayer pjsdiv{position:absolute;inset:0;display:block}
+    #cdnplayer video{position:absolute;left:0;top:0;width:100%!important;height:100%;}
+    .ctrl{position:absolute;left:0;right:0;bottom:0;height:40px;background:rgba(0,0,0,.6);display:flex;align-items:center;justify-content:space-between;padding:0 10px}
+    .sub{position:absolute;left:0;right:0;bottom:12%;text-align:center;color:#fff;font-size:22px}
+  </style>
+  <script src="mock-chrome.js"></script>
+  <script src="../content/inject.js"></script>
+  <script src="../content/util.js"></script>
+  <script src="../content/parsers.js"></script>
+  <script src="../content/sources.js"></script>
+  <script src="../content/overlay.js"></script>
+  <script src="../content/main.js"></script>
+</head>
+<body>
+  <div class="page">
+    <div class="main">
+      <h3>Фільм (макет HDRezka / PlayerJS)</h3>
+      <div id="cdnplayer"><pjsdiv><video id="video" muted playsinline></video></pjsdiv><div class="ctrl"><span>▶ 0:00</span><span>⚙ ⛶</span></div></div>
+    </div>
+    <div class="side">Бокова панель сайту</div>
+  </div>
+  <div id="info" hidden></div><div id="player" hidden></div>
+  <script>history.replaceState(null, '', '?mode=track&lang=en&uk=1&canvas=1');</script>
+  <script src="test.js"></script>
+</body>
+</html>

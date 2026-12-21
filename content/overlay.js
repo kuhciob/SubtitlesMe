@@ -49,7 +49,7 @@
 .tip .acts .done{background:#16a34a;color:#fff}
 .tip a{color:#8ab4ff;font-size:12px;text-decoration:none;align-self:center;margin-left:auto}
 .tip .x{position:absolute;top:6px;right:8px;padding:2px 6px;background:none;color:#8a93a6;font-size:16px}
-.panel{position:absolute;top:0;right:0;bottom:0;width:var(--pw);background:rgba(14,16,23,.95);color:#e5e8ef;pointer-events:auto;display:flex;flex-direction:column;font:14px/1.4 "Segoe UI",Roboto,Arial,sans-serif;border-left:1px solid rgba(255,255,255,.08)}
+.panel{position:absolute;top:0;right:0;bottom:0;width:var(--pw);min-height:120px;background:rgba(14,16,23,.95);color:#e5e8ef;pointer-events:auto;display:flex;flex-direction:column;font:14px/1.4 "Segoe UI",Roboto,Arial,sans-serif;border-left:1px solid rgba(255,255,255,.08)}
 .panel .ph{display:flex;align-items:center;gap:8px;padding:10px 12px;border-bottom:1px solid rgba(255,255,255,.08);font-weight:600}
 .panel .ph span{flex:1}
 .panel .list{flex:1;overflow:auto;padding:6px 0;overscroll-behavior:contain}
@@ -59,9 +59,12 @@
 .panel .t{color:#6f7a90;font-size:11px;margin-right:6px}
 .panel .o{color:#fff}
 .panel .u{color:#ffd54a;font-size:13px;margin-top:2px}
-.withpanel .box{left:calc((100% - var(--pw)) / 2);max-width:calc((100% - var(--pw)) * .94)}
-.withpanel .toast{left:calc((100% - var(--pw)) / 2)}
-.withpanel .toolbar,.withpanel .mini{right:calc(var(--pw) + 10px)}
+.withpanel .box{left:calc((100% - var(--ext)) / 2);max-width:calc((100% - var(--ext)) * .94)}
+.withpanel .toast{left:calc((100% - var(--ext)) / 2)}
+.withpanel .toolbar,.withpanel .mini{right:calc(var(--ext) + 10px)}
+.panel .rz{position:absolute;left:-4px;top:0;bottom:0;width:8px;cursor:ew-resize;z-index:2}
+.panel .rz:hover,.panel .rz.on{background:rgba(59,130,246,.55)}
+.panel .pw{font-weight:400;color:#7f8aa3;font-size:11px}
 .toolbar.collapsed{display:none}
 .mini{position:absolute;top:10px;right:10px;display:none;align-items:center;gap:6px;background:rgba(18,20,28,.86);color:#9ecbff;font:700 12px/1 "Segoe UI",Arial,sans-serif;padding:7px 10px;border-radius:16px;pointer-events:auto;cursor:pointer;opacity:0;transition:opacity .2s;box-shadow:0 4px 18px rgba(0,0,0,.35);user-select:none}
 .mini.on{display:flex}
@@ -151,7 +154,10 @@
     mount() {
       const fs = document.fullscreenElement || document.webkitFullscreenElement;
       const parent = fs && fs !== this.video ? fs : document.documentElement;
-      if (this.host.parentNode !== parent) parent.appendChild(this.host);
+      if (this.host.parentNode !== parent) {
+        parent.appendChild(this.host);
+        if (this.panel) { this.applyPanelWidth(this.pw); return; }
+      }
       this.position();
     }
 
@@ -162,7 +168,15 @@
       if (!visible) { this.host.style.display = 'none'; return; }
       this.host.style.display = 'block';
       const s = this.host.style;
-      s.left = r.left + 'px'; s.top = r.top + 'px'; s.width = (r.width + (this.squeeze || 0)) + 'px'; s.height = r.height + 'px';
+      let ext = 0;
+      if (this.panel) {
+        if (this.squeeze) {
+          const anchor = this.sqBox && this.sqBox.isConnected ? this.sqBox.getBoundingClientRect() : r;
+          ext = Math.max(this.pw, Math.round(anchor.right + this.pw - r.right));
+        } else ext = this.pw;
+        this.frame.style.setProperty('--ext', ext + 'px');
+      }
+      s.left = r.left + 'px'; s.top = r.top + 'px'; s.width = (r.width + (this.squeeze ? ext : 0)) + 'px'; s.height = r.height + 'px';
       const scale = Math.max(0.6, Math.min(1.7, r.height / 640));
       const fsz = Math.round(SM.settings.fontSize * scale);
       if (fsz !== this._fs) { this._fs = fsz; this.frame.style.setProperty('--fs', fsz + 'px'); }
@@ -181,6 +195,7 @@
       this.box.classList.toggle('bg', S.bgOpacity > 0);
       this.box.classList.toggle('hl', !!S.highlightSaved);
       this.toolbar.classList.toggle('collapsed', !!S.toolbarCollapsed);
+      if (this.panel && !this._dragging && (S.panelWidth !== this.pwSetting || !!S.panelPush !== !!this.squeeze)) { this.pwSetting = S.panelWidth; this.applyPanelWidth(S.panelWidth); }
       this.mini.classList.toggle('on', !!S.toolbarCollapsed);
       this.position();
       this.render(this.state);
@@ -379,21 +394,19 @@
     /* ---------- transcript panel ---------- */
     togglePanel(items, getTrans, current) {
       if (this.panel) { this.panel.remove(); this.panel = null; this.frame.classList.remove('withpanel'); this.setSqueeze(0); return false; }
-      const r0 = this.video.getBoundingClientRect();
-      const pw = Math.round(Math.max(230, Math.min(400, r0.width * 0.34)));
-      this.frame.style.setProperty('--pw', pw + 'px');
-      if (SM.settings.panelPush) {
-        this.setSqueeze(pw);
-        // the site refused to resize its video: fall back to an overlay panel
-        if (this.video.getBoundingClientRect().width > r0.width - pw * 0.5) this.setSqueeze(0);
-      }
       this.panel = el('div', 'panel');
       const ph = el('div', 'ph');
-      ph.append(el('span', '', 'Транскрипт'), btn('×', 'Закрити (R)', () => this.togglePanel()));
+      this.pwLabel = el('span', 'pw', '');
+      ph.append(el('span', '', 'Транскрипт '), this.pwLabel, btn('×', 'Закрити (R)', () => this.togglePanel()));
+      const rz = el('div', 'rz');
+      rz.title = 'Перетягніть, щоб змінити ширину транскрипту';
+      this.bindResize(rz);
       this.list = el('div', 'list');
-      this.panel.append(ph, this.list);
+      this.panel.append(rz, ph, this.list);
       this.frame.appendChild(this.panel);
       this.frame.classList.add('withpanel');
+      this.pwSetting = SM.settings.panelWidth;
+      this.applyPanelWidth(SM.settings.panelWidth);
       this.setPanelItems(items, getTrans, current);
       return true;
     }
@@ -436,18 +449,90 @@
       }
     }
 
-    // shrink the video so the transcript sits beside it instead of covering it
+    applyPanelWidth(w) {
+      if (!this.panel) return;
+      this.setSqueeze(0); // measure the player at its natural size
+      const r0 = this.video.getBoundingClientRect();
+      const maxW = Math.max(220, Math.min(900, Math.round(r0.width * 0.65)));
+      const pw = Math.round(Math.max(200, Math.min(maxW, w || 360)));
+      this.pw = pw;
+      this.frame.style.setProperty('--pw', pw + 'px');
+      this.pwLabel.textContent = pw + ' px';
+      if (SM.settings.panelPush) this.setSqueeze(pw);
+      this.position();
+    }
+
+    // the outermost element that is "the player": same width as the video (controls may add height)
+    findPlayerBox() {
+      const vr = this.video.getBoundingClientRect();
+      let el = this.video, best = null;
+      for (let i = 0; i < 10 && el.parentElement; i++) {
+        el = el.parentElement;
+        if (el === document.body || el === document.documentElement) break;
+        const r = el.getBoundingClientRect();
+        if (r.width > vr.width + 6 || r.height > vr.height * 1.4 + 90) break;
+        if (r.width >= vr.width - 6) best = el;
+      }
+      return best;
+    }
+
+    // make room for the transcript: shrink the whole player, or at least the video
     setSqueeze(px) {
-      this.squeeze = px || 0;
-      if (this.squeeze) {
+      if (this.sqBox) { this.sqBox.removeAttribute('data-sm-squeeze-box'); this.sqBox.style.removeProperty('--sm-w'); this.sqBox = null; }
+      this.video.removeAttribute('data-sm-squeeze');
+      this.video.style.removeProperty('--sm-pw');
+      this.squeeze = 0;
+      if (px) {
         SM.ensureSqueezeStyle();
-        this.video.style.setProperty('--sm-pw', this.squeeze + 'px');
-        this.video.setAttribute('data-sm-squeeze', '');
-      } else {
-        this.video.removeAttribute('data-sm-squeeze');
-        this.video.style.removeProperty('--sm-pw');
+        const fs = document.fullscreenElement || document.webkitFullscreenElement;
+        const vr = this.video.getBoundingClientRect();
+        // 1) shrink the player container (not possible for the fullscreen element itself)
+        const box = this.findPlayerBox();
+        if (box && box !== fs && !(fs && !fs.contains(box))) {
+          const w0 = box.getBoundingClientRect().width;
+          box.style.setProperty('--sm-w', Math.max(160, Math.round(w0 - px)) + 'px');
+          box.setAttribute('data-sm-squeeze-box', '');
+          if (box.getBoundingClientRect().width <= w0 - px * 0.6) {
+            this.sqBox = box;
+            this.squeeze = px;
+            window.dispatchEvent(new Event('resize')); // let the player re-layout its video and controls
+          } else { box.removeAttribute('data-sm-squeeze-box'); box.style.removeProperty('--sm-w'); }
+        }
+        // 2) shrink just the video element
+        if (!this.squeeze) {
+          this.video.style.setProperty('--sm-pw', px + 'px');
+          this.video.setAttribute('data-sm-squeeze', '');
+          if (this.video.getBoundingClientRect().width <= vr.width - px * 0.6) this.squeeze = px;
+          else { this.video.removeAttribute('data-sm-squeeze'); this.video.style.removeProperty('--sm-pw'); }
+        }
+        // 3) otherwise the panel is drawn over the player
       }
       this.position();
+    }
+
+    bindResize(handle) {
+      handle.addEventListener('pointerdown', (e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        const x0 = e.clientX, w0 = this.pw;
+        let raf = 0, last = w0;
+        this._dragging = true;
+        handle.classList.add('on');
+        const move = (ev) => {
+          last = w0 + (x0 - ev.clientX);
+          if (!raf) raf = requestAnimationFrame(() => { raf = 0; this.applyPanelWidth(last); });
+        };
+        const up = () => {
+          window.removeEventListener('pointermove', move, true);
+          window.removeEventListener('pointerup', up, true);
+          handle.classList.remove('on');
+          this._dragging = false;
+          this.pwSetting = this.pw;
+          SM.saveSettings({ panelWidth: this.pw });
+        };
+        window.addEventListener('pointermove', move, true);
+        window.addEventListener('pointerup', up, true);
+      });
     }
 
     destroy() { if (this.squeeze) this.setSqueeze(0); this.host.remove(); }
@@ -458,7 +543,7 @@
     if (squeezeStyle && squeezeStyle.isConnected) return;
     squeezeStyle = document.createElement('style');
     squeezeStyle.id = 'subtitlesme-squeeze';
-    squeezeStyle.textContent = 'video[data-sm-squeeze]{width:calc(100% - var(--sm-pw)) !important;max-width:calc(100% - var(--sm-pw)) !important;left:0 !important;right:auto !important;margin-left:0 !important;object-fit:contain !important;transition:none !important}';
+    squeezeStyle.textContent = '[data-sm-squeeze-box]{width:var(--sm-w) !important;max-width:var(--sm-w) !important;min-width:0 !important;flex:0 0 auto !important;margin-right:0 !important;transition:none !important}\nvideo[data-sm-squeeze]{width:calc(100% - var(--sm-pw)) !important;max-width:calc(100% - var(--sm-pw)) !important;left:0 !important;right:auto !important;margin-left:0 !important;object-fit:contain !important;transition:none !important}';
     (document.head || document.documentElement).appendChild(squeezeStyle);
   };
 

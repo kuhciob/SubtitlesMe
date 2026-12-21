@@ -121,6 +121,40 @@
     };
     video.addEventListener('timeupdate', upd);
     setInterval(upd, 100);
+  } else if (mode === 'vjs') {
+    // video.js with emulated text tracks (desktop Chrome): XHR-loads the VTT, renders cues itself,
+    // line breaks as <br>; some cues are two lines long
+    const two = lines.map(([s, e, t], i) => [s, e, i % 2 ? t.replace(/, | (?=\S+ \S+[.!?]$)/, (m) => m.trim() + '\n') : t]);
+    const vt = 'WEBVTT\n\n' + two.map(([s, e, t]) => `${fmt(s).slice(3)} --> ${fmt(e).slice(3)}\n${t}\n`).join('\n');
+    const disp = document.createElement('div');
+    disp.className = 'vjs-text-track-display';
+    disp.style.cssText = 'position:absolute;inset:0;pointer-events:none';
+    const inner = document.createElement('div');
+    inner.style.cssText = 'position:absolute;left:0;right:0;bottom:6%;text-align:center';
+    disp.appendChild(inner);
+    document.getElementById('player').appendChild(disp);
+    const x = new XMLHttpRequest();
+    x.open('GET', 'data:text/vtt;charset=utf-8,' + encodeURIComponent(vt));
+    x.onload = () => {
+      let shown = '';
+      setInterval(() => {
+        const t = video.currentTime;
+        const act = two.filter(([s, e]) => t >= s && t < e);
+        const key = act.map((l) => l[2]).join('|');
+        if (key === shown) return;
+        shown = key;
+        inner.textContent = '';
+        for (const [, , txt] of act) {
+          const cue = document.createElement('div');
+          cue.className = 'vjs-text-track-cue';
+          cue.style.cssText = 'color:#fff;font-size:22px;background:rgba(0,0,0,.8);display:inline-block';
+          const d = document.createElement('div');
+          txt.split('\n').forEach((ln, k) => { if (k) d.appendChild(document.createElement('br')); d.appendChild(document.createTextNode(ln)); });
+          cue.appendChild(d); inner.appendChild(cue);
+        }
+      }, 100);
+    };
+    x.send();
   } else if (mode === 'net') {
     // player downloads a subtitle file via fetch (captured by the page-world hook) and draws it itself
     const box = document.createElement('div');

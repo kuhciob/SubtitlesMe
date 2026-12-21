@@ -160,18 +160,42 @@
   }
 
   /* Sort, merge simultaneous cues, trim overlaps, join duplicates. */
+  // "rolling"/growing captions repeat a line that the next line continues: keep only the longest
+  const lineKey = (l) => l.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
+  SM.dedupeLines = (text) => {
+    const lines = String(text || '').split('\n').map((l) => l.trim()).filter(Boolean);
+    if (lines.length < 2) return lines.join('\n');
+    const keys = lines.map(lineKey);
+    const dash = (l) => /^[-–—]/.test(l);
+    const keep = lines.filter((l, i) => {
+      const ki = keys[i];
+      if (!ki) return false;
+      return !keys.some((k, j) => {
+        if (j === i) return false;
+        if (k === ki) return j < i && !(dash(l) && dash(lines[j])); // exact repeat (not two speakers saying the same)
+        return ki.split(' ').length >= 3 && k.startsWith(ki + ' '); // this line is the start of a longer one
+      });
+    });
+    return keep.join('\n');
+  };
+
   SM.normalizeCues = (cues) => {
-    const arr = cues.filter((c) => c && c.text && Number.isFinite(c.start) && Number.isFinite(c.end)).map((c) => ({ start: c.start, end: c.end, text: c.text }));
+    const arr = cues.filter((c) => c && c.text && Number.isFinite(c.start) && Number.isFinite(c.end)).map((c) => ({ start: c.start, end: c.end, text: SM.dedupeLines(c.text) })).filter((c) => c.text);
     arr.sort((a, b) => a.start - b.start || a.end - b.end);
     const out = [];
     for (const c of arr) {
       const prev = out[out.length - 1];
       if (prev && Math.abs(prev.start - c.start) < 0.05) {
-        if (!prev.text.includes(c.text)) prev.text += '\n' + c.text;
+        if (!prev.text.includes(c.text)) prev.text = SM.dedupeLines(prev.text + '\n' + c.text);
         prev.end = Math.max(prev.end, c.end);
         continue;
       }
       if (prev && prev.text === c.text && c.start - prev.end < 0.6) { prev.end = Math.max(prev.end, c.end); continue; }
+      // roll-up captions: the new cue starts with the line the previous one ended with
+      if (prev && c.start - prev.end < 0.3) {
+        const pl = prev.text.split('\n'), cl = c.text.split('\n');
+        if (cl.length > 1 && lineKey(cl[0]) === lineKey(pl[pl.length - 1])) c.text = cl.slice(1).join('\n');
+      }
       out.push(c);
     }
     for (let i = 0; i < out.length - 1; i++) {

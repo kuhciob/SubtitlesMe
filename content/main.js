@@ -260,6 +260,7 @@
 
     /* ---------- DOM mode ---------- */
     onDomText(text) {
+      if (text) text = SM.dedupeLines(text);
       if (text && SM.net.active()) {
         const ok = !!SM.net.pickByText(text, this.v.currentTime);
         this.netAgree = Math.max(-5, Math.min(5, this.netAgree + (ok ? 1 : -1)));

@@ -87,6 +87,15 @@
   const vtt = 'WEBVTT\n\n' + lines.map(([s, e, t], i) => `${i + 1}\n${fmt(s)} --> ${fmt(e)}\n${t}\n`).join('\n');
   function fmt(s) { const m = Math.floor(s / 60), x = (s % 60).toFixed(3).padStart(6, '0'); return `00:${String(m).padStart(2, '0')}:${x}`; }
 
+  if (q.get('fsbtn')) {
+    // player's own fullscreen button (fullscreens the player box, like video.js)
+    const fb = document.createElement('button');
+    fb.id = 'fsbtn'; fb.textContent = '⛶ FS';
+    fb.style.cssText = 'position:absolute;right:8px;bottom:8px;z-index:3;font-size:18px';
+    fb.onclick = () => (document.fullscreenElement ? document.exitFullscreen() : document.getElementById('player').requestFullscreen());
+    document.getElementById('player').style.position = 'relative';
+    document.getElementById('player').appendChild(fb);
+  }
   if (q.get('twin')) {
     // a second same-size <video> without media (preview / ad slot), like some players keep
     const tw = document.createElement('video');
@@ -94,6 +103,12 @@
     tw.style.cssText = 'position:absolute;inset:0;width:100%;height:100%;pointer-events:none;opacity:.01';
     document.getElementById('player').style.position = 'relative';
     document.getElementById('player').appendChild(tw);
+    if (q.get('twin') === 'live') {
+      // loaded but paused (preview / next episode): readyState >= 2, currentTime 0
+      const cv = document.createElement('canvas'); cv.width = 64; cv.height = 36;
+      const g = cv.getContext('2d'); g.fillStyle = '#333'; g.fillRect(0, 0, 64, 36);
+      tw.srcObject = cv.captureStream(1);
+    }
   }
 
   if (mode === 'track') {

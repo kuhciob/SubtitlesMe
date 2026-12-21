@@ -63,22 +63,29 @@
       this.ov = null;
     }
 
-    area() { const r = this.v.getBoundingClientRect(); return r.width * r.height; }
+    // natural size: our transcript squeeze must not make the video look smaller than its neighbours
+    area() {
+      const r = this.v.getBoundingClientRect();
+      const sq = this.ov && this.ov.squeeze && !this.ov.docked ? this.ov.squeeze : 0;
+      return (r.width + sq) * r.height;
+    }
     // players may keep extra <video> elements (previews, ads) of the same size: one primary only
     score() {
       const v = this.v, a = this.area();
       if (a < 200 * 110) return 0;
-      const live = v.readyState >= 2 || v.currentTime > 0;
-      return a * (live ? 1 : 0.05) * (!v.paused ? 1.2 : 1) + Math.min(v.currentTime, 1e5) * 1e-3;
+      const k = !v.paused ? 3 : v.currentTime > 0 ? 2 : v.readyState >= 2 ? 0.3 : 0.05;
+      return a * k + Math.min(v.currentTime, 1e5) * 1e-3;
     }
+    // the active one keeps its role unless clearly beaten (no flip-flop, never two at once)
+    effScore() { const sc = this.score(); return this.mode ? sc * 1.5 : sc; }
     isPrimary() {
-      const sc = this.score();
-      if (!sc) return false;
+      if (!this.score()) return false;
+      const me = this.effScore();
       for (const s of sessions.values()) {
         if (s === this) continue;
-        const o = s.score();
-        if (o > sc) return false;
-        if (o === sc && s.order < this.order) return false;
+        const o = s.effScore();
+        if (o > me) return false;
+        if (o === me && s.order < this.order) return false;
       }
       return true;
     }

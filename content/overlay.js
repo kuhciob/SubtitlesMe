@@ -165,6 +165,18 @@
 
     position() {
       if (!this.host.isConnected) this.mount();
+      if (this.panel && !this._dragging && !this._relayout) {
+        // window resized or fullscreen toggled: the panel and squeeze were sized for the old layout
+        const fs = document.fullscreenElement || document.webkitFullscreenElement;
+        const key = innerWidth + 'x' + innerHeight + (fs ? '|fs' : '');
+        if (this._layoutKey && key !== this._layoutKey) {
+          this._layoutKey = key;
+          this._relayout = true;
+          try { this.applyPanelWidth(this.pwSetting || this.pw); } finally { this._relayout = false; }
+          return;
+        }
+        this._layoutKey = key;
+      }
       const r = this.video.getBoundingClientRect();
       const visible = r.width > 120 && r.height > 70 && r.bottom > 0 && r.right > 0 && r.top < innerHeight && r.left < innerWidth;
       if (!visible) { this.host.style.display = 'none'; return; }
@@ -395,7 +407,7 @@
 
     /* ---------- transcript panel ---------- */
     togglePanel(items, getTrans, current) {
-      if (this.panel) { this.panel.remove(); this.panel = null; this.frame.classList.remove('withpanel'); this.setSqueeze(0); this.undock(); this.docked = false; if (this.dockHost) this.dockHost.style.display = 'none'; this.position(); return false; }
+      if (this.panel) { this._layoutKey = null; this.panel.remove(); this.panel = null; this.frame.classList.remove('withpanel'); this.setSqueeze(0); this.undock(); this.docked = false; if (this.dockHost) this.dockHost.style.display = 'none'; this.position(); return false; }
       this.panel = el('div', 'panel');
       const ph = el('div', 'ph');
       this.pwLabel = el('span', 'pw', '');

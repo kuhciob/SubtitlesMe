@@ -1,0 +1,77 @@
+<!DOCTYPE html>
+<html lang="uk">
+<head>
+  <meta charset="utf-8">
+  <title>SubtitlesMe</title>
+  <link rel="stylesheet" href="popup.css">
+</head>
+<body>
+  <header>
+    <img src="../icons/icon48.png" alt="" width="28" height="28">
+    <div class="title">SubtitlesMe<small>EN ⇄ UA субтитри</small></div>
+    <label class="switch" title="Увімкнути / вимкнути розширення">
+      <input type="checkbox" id="enabled"><span></span>
+    </label>
+  </header>
+
+  <section class="status" id="status">
+    <div class="dot" id="statusDot"></div>
+    <div>
+      <div id="statusText">Перевіряю вкладку…</div>
+      <div class="muted" id="statusSub"></div>
+    </div>
+  </section>
+
+  <section class="stats">
+    <div><b id="stWords">0</b><span>слів</span></div>
+    <div><b id="stDue">0</b><span>на повтор</span></div>
+    <div><b id="stStreak">0</b><span>днів поспіль</span></div>
+    <div><b id="stToday">0</b><span>хв сьогодні</span></div>
+  </section>
+
+  <section class="opts">
+    <div class="row">
+      <span>Російські субтитри</span>
+      <select id="ruMode">
+        <option value="replace">Замінити на UA</option>
+        <option value="english">EN зверху + UA</option>
+      </select>
+    </div>
+    <div class="row">
+      <span>Український переклад</span>
+      <select id="transDisplay">
+        <option value="show">Показувати</option>
+        <option value="blur">Розмитий</option>
+        <option value="hide">Приховати</option>
+      </select>
+    </div>
+    <div class="row">
+      <span>Пауза при наведенні</span>
+      <label class="switch sm"><input type="checkbox" id="pauseOnHover"><span></span></label>
+    </div>
+    <div class="row">
+      <span>Автопауза після репліки</span>
+      <label class="switch sm"><input type="checkbox" id="autoPause"><span></span></label>
+    </div>
+    <div class="row">
+      <span>Розмір шрифту <b id="fsVal"></b></span>
+      <input type="range" id="fontSize" min="14" max="48" step="1">
+    </div>
+    <div class="row">
+      <span id="siteLabel">Цей сайт</span>
+      <label class="switch sm" title="Працювати на цьому сайті"><input type="checkbox" id="siteOn"><span></span></label>
+    </div>
+  </section>
+
+  <section class="actions">
+    <button id="unhide" class="ghost hidden">Показати субтитри знову</button>
+    <button id="train" class="primary">🧠 Тренування</button>
+    <button id="dash">📚 Особистий кабінет</button>
+  </section>
+
+  <footer>Гарячі клавіші: <kbd>A</kbd>/<kbd>D</kbd> репліка, <kbd>S</kbd> повтор, <kbd>Q</kbd> автопауза, <kbd>H</kbd> переклад, <kbd>R</kbd> транскрипт, <kbd>E</kbd> зберегти фразу</footer>
+  <script src="../content/util.js"></script>
+  <script src="../shared/stats.js"></script>
+  <script src="popup.js"></script>
+</body>
+</html>

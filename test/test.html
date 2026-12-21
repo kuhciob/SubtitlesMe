@@ -1,0 +1,33 @@
+<!DOCTYPE html>
+<html lang="uk">
+<head>
+  <meta charset="utf-8">
+  <title>SubtitlesMe — тестова сторінка</title>
+  <style>
+    body{margin:0;background:#0e1016;color:#e8ebf2;font:14px/1.5 "Segoe UI",Arial,sans-serif;padding:24px}
+    h1{font-size:20px;margin:0 0 6px}
+    nav{display:flex;gap:8px;flex-wrap:wrap;margin:12px 0}
+    nav a{color:#cfd5e2;background:#1b1f2a;border:1px solid #272c3a;border-radius:8px;padding:6px 12px;text-decoration:none}
+    nav a.cur{background:#3b82f6;color:#fff;border-color:#3b82f6}
+    #player{position:relative;width:min(960px,100%);aspect-ratio:16/9;background:#000;border-radius:10px;overflow:hidden}
+    video{width:100%;height:100%;display:block}
+    .my-player__subtitle-text,.xx-text{position:absolute;left:0;right:0;bottom:8%;text-align:center;color:#fff;font-size:22px;text-shadow:0 0 3px #000;pointer-events:none}
+    .muted{color:#8b94a7}
+  </style>
+</head>
+<body>
+  <h1>SubtitlesMe — тестова сторінка</h1>
+  <div class="muted" id="info"></div>
+  <nav>
+    <a data-mode="track" data-lang="en">Доріжка плеєра · EN</a>
+    <a data-mode="dom" data-lang="en">Субтитри в DOM · EN</a>
+    <a data-mode="net" data-lang="en">Перехоплений файл · EN</a>
+    <a data-mode="track" data-lang="ru">Доріжка плеєра · RU</a>
+    <a data-mode="dom" data-lang="ru">Субтитри в DOM · RU</a>
+    <a data-mode="net" data-lang="ru">Перехоплений файл · RU</a>
+  </nav>
+  <div id="player"><video id="video" controls muted playsinline></video></div>
+  <p class="muted">Натисніть ▶. Субтитри йдуть з 1-ї по 40-ву секунду. Наведіть мишку на субтитри та слова, спробуйте клавіші A / S / D / Q / H / R / E.</p>
+  <script src="test.js"></script>
+</body>
+</html>

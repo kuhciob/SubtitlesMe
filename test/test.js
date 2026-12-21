@@ -1,0 +1,99 @@
+/* SubtitlesMe — test scenarios for a generic HTML5 player. */
+(() => {
+  const EN = [
+    [1, 4, "Hi there! Welcome to the test video."],
+    [4.5, 8, "I reckon we should leave before it gets dark."],
+    [8.5, 12, "She's been looking for her keys all morning."],
+    [12.5, 16, "Could you give me a hand with these boxes?"],
+    [16.5, 20, "It's raining cats and dogs outside."],
+    [20.5, 24, "Don't worry, everything is going to be fine."],
+    [24.5, 28, "We ran out of milk, so I went to the store."],
+    [28.5, 32, "He finally figured out how to fix the engine."],
+    [32.5, 36, "Let's grab a coffee and talk about it."],
+    [36.5, 40, "That was the best movie I've ever seen!"],
+  ];
+  const RU = [
+    [1, 4, "Привет! Добро пожаловать в тестовое видео."],
+    [4.5, 8, "Думаю, нам стоит уйти, пока не стемнело."],
+    [8.5, 12, "Она всё утро ищет свои ключи."],
+    [12.5, 16, "Ты не мог бы помочь мне с этими коробками?"],
+    [16.5, 20, "На улице льёт как из ведра."],
+    [20.5, 24, "Не волнуйся, всё будет хорошо."],
+    [24.5, 28, "У нас закончилось молоко, поэтому я сходил в магазин."],
+    [28.5, 32, "Он наконец понял, как починить двигатель."],
+    [32.5, 36, "Давай выпьем кофе и поговорим об этом."],
+    [36.5, 40, "Это был лучший фильм, который я когда-либо видел!"],
+  ];
+
+  const q = new URLSearchParams(location.search);
+  const mode = q.get('mode') || 'track';
+  const lang = q.get('lang') || 'en';
+  const lines = lang === 'ru' ? RU : EN;
+  document.querySelectorAll('[data-mode]').forEach((a) => {
+    const u = new URL(location.href);
+    u.searchParams.set('mode', a.dataset.mode);
+    u.searchParams.set('lang', a.dataset.lang);
+    a.href = u.toString();
+    if (a.dataset.mode === mode && a.dataset.lang === lang) a.classList.add('cur');
+  });
+  document.getElementById('info').textContent = `Сценарій: ${mode} · мова субтитрів: ${lang.toUpperCase()}`;
+
+  const video = document.getElementById('video');
+
+  // Use a real sample video; fall back to an animated canvas if the network is unavailable.
+  const SAMPLE = 'https://commondatastorage.googleapis.com/gtv-videos-bucket/sample/BigBuckBunny.mp4';
+  function canvasFallback() {
+    const c = document.createElement('canvas');
+    c.width = 640; c.height = 360;
+    const g = c.getContext('2d');
+    const t0 = performance.now();
+    (function draw() {
+      const t = (performance.now() - t0) / 1000;
+      g.fillStyle = `hsl(${(t * 20) % 360},45%,25%)`;
+      g.fillRect(0, 0, 640, 360);
+      g.fillStyle = '#fff'; g.font = '28px sans-serif';
+      g.fillText('SubtitlesMe test ' + t.toFixed(1) + 's', 40, 60);
+      requestAnimationFrame(draw);
+    })();
+    video.srcObject = c.captureStream(30);
+    video.play().catch(() => {});
+  }
+  if (q.get('canvas') === '1') canvasFallback();
+  else { video.src = SAMPLE; video.addEventListener('error', canvasFallback, { once: true }); }
+
+  const vtt = 'WEBVTT\n\n' + lines.map(([s, e, t], i) => `${i + 1}\n${fmt(s)} --> ${fmt(e)}\n${t}\n`).join('\n');
+  function fmt(s) { const m = Math.floor(s / 60), x = (s % 60).toFixed(3).padStart(6, '0'); return `00:${String(m).padStart(2, '0')}:${x}`; }
+
+  if (mode === 'track') {
+    // native text track, like many HTML5 players
+    const tr = video.addTextTrack('subtitles', lang === 'ru' ? 'Русский' : 'English', lang);
+    for (const [s, e, t] of lines) tr.addCue(new VTTCue(s, e, t));
+    tr.mode = 'showing';
+  } else if (mode === 'dom') {
+    // custom player that renders its own caption element
+    const box = document.createElement('div');
+    box.className = 'my-player__subtitle-text';
+    document.getElementById('player').appendChild(box);
+    const upd = () => {
+      const t = video.currentTime;
+      const l = lines.find(([s, e]) => t >= s && t < e);
+      const txt = l ? l[2] : '';
+      if (box.textContent !== txt) box.textContent = txt;
+    };
+    video.addEventListener('timeupdate', upd);
+    setInterval(upd, 100);
+  } else if (mode === 'net') {
+    // player downloads a subtitle file via fetch (captured by the page-world hook) and draws it itself
+    const box = document.createElement('div');
+    box.className = 'xx-text';
+    document.getElementById('player').appendChild(box);
+    fetch('data:text/vtt;charset=utf-8,' + encodeURIComponent(vtt)).then((r) => r.text()).then(() => {
+      setInterval(() => {
+        const t = video.currentTime;
+        const l = lines.find(([s, e]) => t >= s && t < e);
+        const txt = l ? l[2] : '';
+        if (box.textContent !== txt) box.textContent = txt;
+      }, 100);
+    });
+  }
+})();

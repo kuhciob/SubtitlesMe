@@ -1,0 +1,34 @@
+<!DOCTYPE html><html lang="uk"><head><meta charset="utf-8"><title>dash harness</title><link rel="stylesheet" href="../dashboard/dashboard.css"></head>
+<body>
+  <aside>
+    <div class="brand"><img src="../icons/icon48.png" alt="" width="32" height="32"><div>SubtitlesMe<small>особистий кабінет</small></div></div>
+    <nav id="nav">
+      <a href="#overview" data-v="overview">🏠 Огляд</a>
+      <a href="#dictionary" data-v="dictionary">📖 Словник <span class="badge" id="navWords"></span></a>
+      <a href="#phrases" data-v="phrases">💬 Фрази <span class="badge" id="navPhrases"></span></a>
+      <a href="#train" data-v="train">🧠 Тренування <span class="badge hot" id="navDue"></span></a>
+      <a href="#history" data-v="history">🎬 Історія переглядів</a>
+      <a href="#settings" data-v="settings">⚙️ Налаштування</a>
+      <a href="#data" data-v="data">💾 Дані та резервні копії</a>
+      <a href="#welcome" data-v="welcome">❓ Як користуватись</a>
+    </nav>
+    <div class="side-foot" id="sideFoot"></div>
+  </aside>
+  <main id="view"></main>
+  <div class="toast" id="toast"></div>
+
+<script src="mock-chrome.js"></script>
+<script>
+(() => {
+  const now = Date.now(), D = 86400000;
+  const mk = (w, tr, st, ctx) => ({ id: w, word: w, lemma: w, translation: tr, status: st, phonetic: '/' + w + '/', alts: [{ pos: 'дієслово', terms: [tr, 'щось'] }], defs: [{ pos: 'verb', def: 'definition of ' + w }], contexts: [{ text: ctx, trans: '[UA] ' + ctx, url: 'https://www.youtube.com/watch?v=abc&t=42s', title: 'Test video', time: 42 }], srs: { ease: 2.5, interval: st === 'known' ? 30 : 1, reps: 1, lapses: 0, due: st === 'known' ? now + 20 * D : now - 1000 }, createdAt: now - Math.random() * 5 * D });
+  const words = {};
+  [['reckon', 'гадати', 'new', 'I reckon we should leave now.'], ['figure out', 'з’ясувати', 'learning', 'He finally figured out how to fix it.'], ['grab', 'схопити', 'new', "Let's grab a coffee."], ['keys', 'ключі', 'known', 'She is looking for her keys.'], ['boxes', 'коробки', 'learning', 'Help me with these boxes.']].forEach(([w, t, s, c]) => words[w] = mk(w, t, s, c));
+  const daily = {}; for (let i = 0; i < 12; i++) { const d = new Date(now - i * D); daily[`${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`] = { watch: 600 + i * 120, added: i % 4, reviews: i % 3 * 3 }; }
+  chrome.storage.local.set({ words, phrases: { p1: { id: 'p1', text: "It's raining cats and dogs.", translation: 'Ллє як з відра.', source: { url: 'https://example.com', title: 'Movie', time: 17 }, createdAt: now } }, history: { a: { key: 'a', url: 'https://www.youtube.com/watch?v=abc', title: 'Test video', site: 'youtube.com', seconds: 1800, words: 3, lastSeen: now, lastTime: 300, duration: 900 } }, stats: { daily }, profile: { name: 'Тестер' } });
+})();
+</script>
+<script src="../content/util.js"></script>
+<script src="../shared/stats.js"></script>
+<script src="../dashboard/dashboard.js"></script>
+</body></html>

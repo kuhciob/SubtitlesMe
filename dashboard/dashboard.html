@@ -1,0 +1,31 @@
+<!DOCTYPE html>
+<html lang="uk">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>SubtitlesMe — особистий кабінет</title>
+  <link rel="icon" href="../icons/icon32.png">
+  <link rel="stylesheet" href="dashboard.css">
+</head>
+<body>
+  <aside>
+    <div class="brand"><img src="../icons/icon48.png" alt="" width="32" height="32"><div>SubtitlesMe<small>особистий кабінет</small></div></div>
+    <nav id="nav">
+      <a href="#overview" data-v="overview">🏠 Огляд</a>
+      <a href="#dictionary" data-v="dictionary">📖 Словник <span class="badge" id="navWords"></span></a>
+      <a href="#phrases" data-v="phrases">💬 Фрази <span class="badge" id="navPhrases"></span></a>
+      <a href="#train" data-v="train">🧠 Тренування <span class="badge hot" id="navDue"></span></a>
+      <a href="#history" data-v="history">🎬 Історія переглядів</a>
+      <a href="#settings" data-v="settings">⚙️ Налаштування</a>
+      <a href="#data" data-v="data">💾 Дані та резервні копії</a>
+      <a href="#welcome" data-v="welcome">❓ Як користуватись</a>
+    </nav>
+    <div class="side-foot" id="sideFoot"></div>
+  </aside>
+  <main id="view"></main>
+  <div class="toast" id="toast"></div>
+  <script src="../content/util.js"></script>
+  <script src="../shared/stats.js"></script>
+  <script src="dashboard.js"></script>
+</body>
+</html>

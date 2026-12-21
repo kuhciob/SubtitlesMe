@@ -1,0 +1,421 @@
+/* SubtitlesMe — overlay UI rendered in a closed shadow root above the video. */
+(() => {
+  const SM = globalThis.SM;
+  if (SM.__overlay) return;
+  SM.__overlay = true;
+
+  const CSS = `
+:host{all:initial}
+*{box-sizing:border-box}
+.frame{position:absolute;inset:0;pointer-events:none;font-family:"Segoe UI",Roboto,"Helvetica Neue",Arial,sans-serif;-webkit-font-smoothing:antialiased}
+.box{position:absolute;left:50%;transform:translateX(-50%);max-width:94%;width:max-content;text-align:center;pointer-events:auto;display:flex;flex-direction:column;align-items:center;gap:.12em;cursor:default}
+.box.empty{display:none}
+.line{padding:.06em .42em;border-radius:.22em;line-height:1.32;white-space:pre-line;text-shadow:0 0 3px rgba(0,0,0,.95),0 1px 2px #000;max-width:100%}
+.line:empty{display:none}
+.orig{color:var(--oc);font-size:var(--fs);font-weight:600}
+.trans{color:var(--tc);font-size:calc(var(--fs) * var(--ts));font-weight:500}
+.trans.main{color:var(--oc);font-size:var(--fs);font-weight:600}
+.bg .line{background:rgba(8,8,12,var(--bg))}
+.w{cursor:pointer;border-radius:.18em;padding:0 .02em;transition:background .12s}
+.w:hover,.w.active{background:rgba(255,255,255,.28)}
+.hl .w.st-new,.hl .w.st-learning{color:#7fdcff;text-decoration:underline dotted 2px;text-underline-offset:.2em}
+.hl .w.st-known{color:#a8e6a1}
+.blur{filter:blur(.35em);transition:filter .15s}
+.blur:hover{filter:none}
+.hide{display:none!important}
+.pending{opacity:.45}
+.grip{position:absolute;left:-26px;top:50%;transform:translateY(-50%);width:20px;height:34px;border-radius:6px;background:rgba(20,22,30,.75);color:#bbb;font-size:13px;display:flex;align-items:center;justify-content:center;cursor:ns-resize;opacity:0;transition:opacity .15s;user-select:none}
+.side{position:absolute;right:-30px;top:50%;transform:translateY(-50%);display:flex;flex-direction:column;gap:3px;opacity:0;transition:opacity .15s}
+.box:hover .grip,.box:hover .side{opacity:1}
+.side button,.toolbar button,.tip button{all:unset;cursor:pointer;font:500 13px/1 "Segoe UI",Roboto,Arial,sans-serif;color:#e9ecf3;background:rgba(255,255,255,.08);border-radius:7px;padding:6px 8px;text-align:center;white-space:nowrap}
+.side button{background:rgba(20,22,30,.8);padding:5px 6px;font-size:12px}
+.side button:hover,.toolbar button:hover,.tip button:hover{background:rgba(255,255,255,.22)}
+.toolbar{position:absolute;top:10px;right:10px;display:flex;gap:4px;align-items:center;background:rgba(18,20,28,.86);padding:5px;border-radius:11px;pointer-events:auto;opacity:0;transform:translateY(-4px);transition:opacity .2s,transform .2s;box-shadow:0 4px 18px rgba(0,0,0,.35)}
+.toolbar.show,.toolbar:hover{opacity:1;transform:none}
+.toolbar .on{background:#3b82f6;color:#fff}
+.toolbar .brand{font:700 12px/1 "Segoe UI",Arial,sans-serif;color:#9ecbff;padding:0 6px 0 4px;letter-spacing:.3px}
+.toolbar .info{font:500 11px/1 "Segoe UI",Arial,sans-serif;color:#9aa3b5;padding:0 4px}
+.tip{position:absolute;width:320px;max-width:90%;background:#161922;color:#e9ecf3;border:1px solid rgba(255,255,255,.12);border-radius:12px;padding:12px 14px;pointer-events:auto;box-shadow:0 10px 30px rgba(0,0,0,.5);font:14px/1.4 "Segoe UI",Roboto,Arial,sans-serif;z-index:5;text-align:left}
+.tip .hd{display:flex;align-items:baseline;gap:8px;flex-wrap:wrap}
+.tip .word{font-size:20px;font-weight:700;color:#fff}
+.tip .ph{color:#9aa3b5;font-size:13px}
+.tip .tr{font-size:17px;color:#ffd54a;margin:6px 0 4px;font-weight:600}
+.tip .alts{font-size:13px;color:#cfd5e2;margin:4px 0}
+.tip .alts b{color:#8fa1c7;font-weight:500;margin-right:4px}
+.tip .def{font-size:12.5px;color:#aab3c5;margin-top:6px;border-top:1px solid rgba(255,255,255,.08);padding-top:6px}
+.tip .def i{color:#7f8aa3}
+.tip .acts{display:flex;gap:6px;margin-top:10px;flex-wrap:wrap}
+.tip .acts .primary{background:#3b82f6;color:#fff}
+.tip .acts .done{background:#16a34a;color:#fff}
+.tip a{color:#8ab4ff;font-size:12px;text-decoration:none;align-self:center;margin-left:auto}
+.tip .x{position:absolute;top:6px;right:8px;padding:2px 6px;background:none;color:#8a93a6;font-size:16px}
+.panel{position:absolute;top:0;right:0;bottom:0;width:min(400px,42%);background:rgba(14,16,23,.95);color:#e5e8ef;pointer-events:auto;display:flex;flex-direction:column;font:14px/1.4 "Segoe UI",Roboto,Arial,sans-serif;border-left:1px solid rgba(255,255,255,.08)}
+.panel .ph{display:flex;align-items:center;gap:8px;padding:10px 12px;border-bottom:1px solid rgba(255,255,255,.08);font-weight:600}
+.panel .ph span{flex:1}
+.panel .list{flex:1;overflow:auto;padding:6px 0;overscroll-behavior:contain}
+.panel .it{padding:7px 12px;cursor:pointer;border-left:3px solid transparent}
+.panel .it:hover{background:rgba(255,255,255,.05)}
+.panel .it.cur{background:rgba(59,130,246,.16);border-left-color:#3b82f6}
+.panel .t{color:#6f7a90;font-size:11px;margin-right:6px}
+.panel .o{color:#fff}
+.panel .u{color:#ffd54a;font-size:13px;margin-top:2px}
+.withpanel .box{left:calc((100% - min(400px,42%)) / 2);max-width:56%}
+.withpanel .toast{left:calc((100% - min(400px,42%)) / 2)}
+.toast{position:absolute;left:50%;top:16%;transform:translateX(-50%);background:rgba(18,20,28,.92);color:#fff;padding:8px 14px;border-radius:9px;font:500 14px/1.3 "Segoe UI",Arial,sans-serif;opacity:0;transition:opacity .2s;pointer-events:none;white-space:nowrap}
+.toast.show{opacity:1}
+`;
+
+  function el(tag, cls, text) {
+    const e = document.createElement(tag);
+    if (cls) e.className = cls;
+    if (text != null) e.textContent = text;
+    return e;
+  }
+  function btn(label, title, onClick) {
+    const b = el('button', '', label);
+    b.title = title;
+    b.addEventListener('click', (e) => { e.preventDefault(); e.stopPropagation(); onClick(e); });
+    return b;
+  }
+
+  class Overlay {
+    constructor(video, h) {
+      this.video = video;
+      this.h = h;
+      this.host = document.createElement('subtitlesme-overlay');
+      this.host.style.cssText = 'all:initial;position:fixed;left:0;top:0;width:0;height:0;z-index:2147483647;pointer-events:none;display:block;contain:layout;';
+      this.root = this.host.attachShadow({ mode: 'closed' });
+      const style = el('style');
+      style.textContent = CSS;
+      this.root.appendChild(style);
+
+      this.frame = el('div', 'frame');
+      this.root.appendChild(this.frame);
+
+      // subtitle box
+      this.box = el('div', 'box empty bg');
+      this.orig = el('div', 'line orig');
+      this.trans = el('div', 'line trans');
+      this.grip = el('div', 'grip', '⋮⋮');
+      this.grip.title = 'Перетягніть, щоб змінити висоту субтитрів';
+      this.side = el('div', 'side');
+      this.side.append(
+        btn('★', 'Зберегти фразу (E)', () => h.onSavePhrase()),
+        btn('🔊', 'Озвучити рядок', () => h.onSpeakLine()),
+        btn('⧉', 'Копіювати рядок', () => h.onCopyLine()),
+      );
+      this.box.append(this.orig, this.trans, this.grip, this.side);
+      this.frame.appendChild(this.box);
+
+      // toolbar
+      this.toolbar = el('div', 'toolbar');
+      this.info = el('span', 'info', '');
+      this.bAuto = btn('⏸ Авто', 'Автопауза після кожної репліки (Q)', () => h.onToggleAutoPause());
+      this.bTrans = btn('👁 UA', 'Переклад: показати / розмити / сховати (H)', () => h.onCycleTrans());
+      this.bSpeed = btn('1×', 'Швидкість відтворення', () => h.onSpeed());
+      this.toolbar.append(
+        el('span', 'brand', 'SubtitlesMe'), this.info,
+        btn('⏮', 'Попередня репліка (A)', () => h.onPrev()),
+        btn('↻', 'Повторити репліку (S)', () => h.onRepeat()),
+        btn('⏭', 'Наступна репліка (D)', () => h.onNext()),
+        this.bAuto, this.bTrans, this.bSpeed,
+        btn('☰', 'Транскрипт (R)', () => h.onTogglePanel()),
+        btn('📚', 'Особистий кабінет', () => h.onOpenDashboard()),
+        btn('✕', 'Сховати SubtitlesMe для цього відео', () => h.onHide()),
+      );
+      this.frame.appendChild(this.toolbar);
+
+      this.tip = el('div', 'tip hide');
+      this.frame.appendChild(this.tip);
+      this.panel = null;
+      this.toastEl = el('div', 'toast');
+      this.frame.appendChild(this.toastEl);
+
+      this.bindEvents();
+      this.applySettings();
+      this.mount();
+    }
+
+    /* ---------- mounting & geometry ---------- */
+    mount() {
+      const fs = document.fullscreenElement || document.webkitFullscreenElement;
+      const parent = fs && fs !== this.video ? fs : document.documentElement;
+      if (this.host.parentNode !== parent) parent.appendChild(this.host);
+      this.position();
+    }
+
+    position() {
+      if (!this.host.isConnected) this.mount();
+      const r = this.video.getBoundingClientRect();
+      const visible = r.width > 120 && r.height > 70 && r.bottom > 0 && r.right > 0 && r.top < innerHeight && r.left < innerWidth;
+      if (!visible) { this.host.style.display = 'none'; return; }
+      this.host.style.display = 'block';
+      const s = this.host.style;
+      s.left = r.left + 'px'; s.top = r.top + 'px'; s.width = r.width + 'px'; s.height = r.height + 'px';
+      const scale = Math.max(0.6, Math.min(1.7, r.height / 640));
+      const fsz = Math.round(SM.settings.fontSize * scale);
+      if (fsz !== this._fs) { this._fs = fsz; this.frame.style.setProperty('--fs', fsz + 'px'); }
+      this.rect = r;
+    }
+
+    applySettings() {
+      const S = SM.settings;
+      const st = this.frame.style;
+      st.setProperty('--oc', S.origColor);
+      st.setProperty('--tc', S.transColor);
+      st.setProperty('--bg', String(S.bgOpacity));
+      st.setProperty('--ts', String(S.transScale));
+      this._fs = 0;
+      this.box.style.bottom = S.bottomOffset + '%';
+      this.box.classList.toggle('bg', S.bgOpacity > 0);
+      this.box.classList.toggle('hl', !!S.highlightSaved);
+      this.position();
+      this.render(this.state);
+    }
+
+    setToolbar({ autoPause, transDisplay, speed, info }) {
+      this.bAuto.classList.toggle('on', !!autoPause);
+      this.bTrans.textContent = transDisplay === 'show' ? '👁 UA' : transDisplay === 'blur' ? '◌ UA' : '⊘ UA';
+      this.bSpeed.textContent = (speed || 1) + '×';
+      if (info != null) this.info.textContent = info;
+    }
+
+    showToolbar() {
+      this.toolbar.classList.add('show');
+      clearTimeout(this._tbT);
+      this._tbT = setTimeout(() => this.toolbar.classList.remove('show'), 2600);
+    }
+
+    toast(msg) {
+      this.toastEl.textContent = msg;
+      this.toastEl.classList.add('show');
+      clearTimeout(this._toT);
+      this._toT = setTimeout(() => this.toastEl.classList.remove('show'), 1600);
+    }
+
+    /* ---------- events ---------- */
+    bindEvents() {
+      // keep clicks inside our UI from reaching the site's player
+      for (const t of ['click', 'dblclick', 'mousedown', 'mouseup', 'pointerdown', 'pointerup', 'touchstart', 'touchend', 'wheel', 'contextmenu']) {
+        this.host.addEventListener(t, (e) => e.stopPropagation(), { passive: t === 'wheel' || t.startsWith('touch') });
+      }
+      this.box.addEventListener('mouseenter', () => this.h.onBoxEnter());
+      this.box.addEventListener('mouseleave', () => this.h.onBoxLeave());
+      this.orig.addEventListener('mouseover', (e) => {
+        const w = e.target.closest && e.target.closest('.w');
+        if (!w) return;
+        clearTimeout(this._hovT);
+        this._hovT = setTimeout(() => this.h.onWordHover(w, w.dataset.w), 260);
+      });
+      this.orig.addEventListener('mouseout', (e) => {
+        const w = e.target.closest && e.target.closest('.w');
+        if (w) clearTimeout(this._hovT);
+      });
+      this.orig.addEventListener('click', (e) => {
+        const w = e.target.closest && e.target.closest('.w');
+        if (!w) return;
+        clearTimeout(this._hovT);
+        this.h.onWordClick(w, w.dataset.w);
+      });
+      this.box.addEventListener('mouseleave', () => {
+        clearTimeout(this._hovT);
+        this._tipHideT = setTimeout(() => { if (!this.tipPinned && !this.tipHover) this.hideTip(); }, 350);
+      });
+      this.tip.addEventListener('mouseenter', () => { this.tipHover = true; clearTimeout(this._tipHideT); });
+      this.tip.addEventListener('mouseleave', () => { this.tipHover = false; if (!this.tipPinned) this._tipHideT = setTimeout(() => this.hideTip(), 300); this.h.onTipLeave && this.h.onTipLeave(); });
+
+      // drag to move subtitles vertically
+      this.grip.addEventListener('pointerdown', (e) => {
+        e.preventDefault();
+        const r = this.video.getBoundingClientRect();
+        const move = (ev) => {
+          const pct = Math.max(2, Math.min(80, ((r.bottom - ev.clientY) / r.height) * 100 - 3));
+          this.box.style.bottom = pct + '%';
+          this._dragPct = pct;
+        };
+        const up = () => {
+          window.removeEventListener('pointermove', move, true);
+          window.removeEventListener('pointerup', up, true);
+          if (this._dragPct != null) SM.saveSettings({ bottomOffset: Math.round(this._dragPct) });
+        };
+        window.addEventListener('pointermove', move, true);
+        window.addEventListener('pointerup', up, true);
+      });
+    }
+
+    /* ---------- rendering ---------- */
+    render(st) {
+      this.state = st;
+      const S = SM.settings;
+      if (!st || (!st.top && !st.bottom && !st.topPending && !st.bottomPending)) {
+        this.box.classList.add('empty');
+        this.orig.textContent = '';
+        this.trans.textContent = '';
+        if (!this.tipPinned) this.hideTip();
+        return;
+      }
+      this.box.classList.remove('empty');
+
+      // top line (learning language, interactive)
+      this.orig.textContent = '';
+      this.orig.className = 'line orig';
+      if (st.top) {
+        for (const [li, line] of st.top.split('\n').entries()) {
+          if (li) this.orig.appendChild(document.createElement('br'));
+          if (!st.topInteractive) { this.orig.appendChild(document.createTextNode(line)); continue; }
+          const parts = SM.tokenize(line);
+          parts.forEach((p, i) => {
+            if (!p) return;
+            if (i % 2 === 1) {
+              const s = el('span', 'w', p);
+              s.dataset.w = p;
+              const status = SM.savedStatus(p);
+              if (status) s.classList.add('st-' + status);
+              this.orig.appendChild(s);
+            } else this.orig.appendChild(document.createTextNode(p));
+          });
+        }
+      } else if (st.topPending) { this.orig.textContent = '…'; this.orig.classList.add('pending'); }
+      if (S.origDisplay === 'blur') this.orig.classList.add('blur');
+      if (S.origDisplay === 'hide') this.orig.classList.add('hide');
+
+      // bottom line (translation / main)
+      this.trans.className = 'line trans' + (st.bottomMain ? ' main' : '');
+      this.trans.textContent = st.bottom || (st.bottomPending ? '…' : '');
+      if (!st.bottom && st.bottomPending) this.trans.classList.add('pending');
+      if (!st.bottomMain) {
+        if (S.transDisplay === 'blur') this.trans.classList.add('blur');
+        if (S.transDisplay === 'hide') this.trans.classList.add('hide');
+      }
+    }
+
+    /* ---------- word tooltip ---------- */
+    showTip(anchor, data, { pinned = false, saved = false } = {}) {
+      this.tipPinned = pinned || this.tipPinned;
+      this.tipAnchor = anchor;
+      this.orig.querySelectorAll('.w.active').forEach((x) => x.classList.remove('active'));
+      if (anchor) anchor.classList.add('active');
+      const t = this.tip;
+      t.textContent = '';
+      t.classList.remove('hide');
+      const x = btn('×', 'Закрити', () => this.hideTip(true));
+      x.className = 'x';
+      t.appendChild(x);
+      const hd = el('div', 'hd');
+      hd.append(el('span', 'word', data.word));
+      if (data.phonetic) hd.append(el('span', 'ph', data.phonetic));
+      t.appendChild(hd);
+      if (data.loading) {
+        t.appendChild(el('div', 'tr pending', 'Перекладаю…'));
+      } else {
+        t.appendChild(el('div', 'tr', data.translation || '—'));
+        for (const a of (data.alts || []).slice(0, 3)) {
+          const d = el('div', 'alts');
+          d.append(el('b', '', a.pos + ':'), document.createTextNode(a.terms.join(', ')));
+          t.appendChild(d);
+        }
+        const def = (data.defs || [])[0];
+        if (def) {
+          const d = el('div', 'def');
+          d.append(el('i', '', def.pos + ' '), document.createTextNode(def.def));
+          if (def.ex) { d.append(document.createElement('br'), el('i', '', '“' + def.ex + '”')); }
+          t.appendChild(d);
+        }
+      }
+      const acts = el('div', 'acts');
+      const bSave = btn(saved ? '✓ У словнику' : '★ Додати в словник', saved ? 'Слово вже збережене' : 'Зберегти слово з контекстом', () => this.h.onSaveWord(data, bSave));
+      bSave.className = saved ? 'done' : 'primary';
+      acts.append(bSave, btn('🔊', 'Вимова', () => SM.speak(data.word, 'en-US', data.audio)));
+      const a = el('a', '', 'Cambridge ↗');
+      a.href = 'https://dictionary.cambridge.org/dictionary/english/' + encodeURIComponent(String(data.word).toLowerCase());
+      a.target = '_blank';
+      a.rel = 'noopener';
+      acts.append(a);
+      t.appendChild(acts);
+      this.placeTip();
+    }
+
+    markSaved(button) {
+      if (!button) return;
+      button.textContent = '✓ У словнику';
+      button.className = 'done';
+    }
+
+    placeTip() {
+      if (!this.tipAnchor || this.tip.classList.contains('hide')) return;
+      const fr = this.host.getBoundingClientRect();
+      const ar = this.tipAnchor.getBoundingClientRect();
+      const tw = this.tip.offsetWidth, th = this.tip.offsetHeight;
+      let left = ar.left - fr.left + ar.width / 2 - tw / 2;
+      left = Math.max(6, Math.min(fr.width - tw - 6, left));
+      let top = ar.top - fr.top - th - 10;
+      if (top < 4) top = ar.bottom - fr.top + 10;
+      this.tip.style.left = left + 'px';
+      this.tip.style.top = top + 'px';
+    }
+
+    hideTip(force) {
+      if (force) this.tipPinned = false;
+      this.tip.classList.add('hide');
+      this.tipAnchor = null;
+      this.orig.querySelectorAll('.w.active').forEach((x) => x.classList.remove('active'));
+      if (force || !this.tipPinned) this.h.onTipClosed && this.h.onTipClosed();
+    }
+
+    /* ---------- transcript panel ---------- */
+    togglePanel(items, getTrans, current) {
+      if (this.panel) { this.panel.remove(); this.panel = null; this.frame.classList.remove('withpanel'); return false; }
+      this.panel = el('div', 'panel');
+      const ph = el('div', 'ph');
+      ph.append(el('span', '', 'Транскрипт'), btn('×', 'Закрити (R)', () => this.togglePanel()));
+      this.list = el('div', 'list');
+      this.panel.append(ph, this.list);
+      this.frame.appendChild(this.panel);
+      this.frame.classList.add('withpanel');
+      this.setPanelItems(items, getTrans, current);
+      return true;
+    }
+
+    setPanelItems(items, getTrans, current) {
+      if (!this.panel) return;
+      this.panelItems = items || [];
+      this.getTrans = getTrans;
+      this.list.textContent = '';
+      if (!this.panelItems.length) { this.list.appendChild(el('div', 'it', 'Поки що немає реплік.')); return; }
+      this.panelItems.forEach((c, i) => {
+        const it = el('div', 'it');
+        const o = el('div', 'o');
+        o.append(el('span', 't', SM.fmtTime(c.start)), document.createTextNode(c.text.replace(/\n/g, ' ')));
+        const u = el('div', 'u', (getTrans && getTrans(c.text)) || '');
+        it.append(o, u);
+        it.addEventListener('click', () => this.h.onSeek(c.start));
+        this.list.appendChild(it);
+      });
+      this.setPanelActive(current, true);
+    }
+
+    refreshPanel() {
+      if (!this.panel || !this.getTrans) return;
+      const nodes = this.list.children;
+      this.panelItems.forEach((c, i) => {
+        const u = nodes[i] && nodes[i].lastChild;
+        if (u && !u.textContent) { const t = this.getTrans(c.text); if (t) u.textContent = t; }
+      });
+    }
+
+    setPanelActive(i, force) {
+      if (!this.panel) return;
+      const nodes = this.list.children;
+      if (this._pcur != null && nodes[this._pcur]) nodes[this._pcur].classList.remove('cur');
+      this._pcur = i;
+      if (i != null && i >= 0 && nodes[i]) {
+        nodes[i].classList.add('cur');
+        if (force || !this.panel.matches(':hover')) nodes[i].scrollIntoView({ block: 'center', behavior: force ? 'auto' : 'smooth' });
+      }
+    }
+
+    destroy() { this.host.remove(); }
+  }
+
+  SM.Overlay = Overlay;
+})();

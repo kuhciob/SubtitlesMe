@@ -1,0 +1,33 @@
+<!DOCTYPE html>
+<html lang="uk">
+<head>
+  <meta charset="utf-8">
+  <title>SubtitlesMe — dev harness</title>
+  <style>
+    body{margin:0;background:#0e1016;color:#e8ebf2;font:14px/1.5 "Segoe UI",Arial,sans-serif;padding:24px}
+    nav{display:flex;gap:8px;flex-wrap:wrap;margin:12px 0}
+    nav a{color:#cfd5e2;background:#1b1f2a;border:1px solid #272c3a;border-radius:8px;padding:6px 12px;text-decoration:none}
+    nav a.cur{background:#3b82f6;color:#fff}
+    #player{position:relative;width:860px;aspect-ratio:16/9;background:#000}
+    video{width:100%;height:100%;display:block}
+    .my-player__subtitle-text,.xx-text{position:absolute;left:0;right:0;bottom:8%;text-align:center;color:#fff;font-size:22px;pointer-events:none}
+  </style>
+  <!-- dev only: emulate extension environment -->
+  <script src="mock-chrome.js"></script>
+  <script src="../content/inject.js"></script>
+  <script src="../content/util.js"></script>
+  <script src="../content/parsers.js"></script>
+  <script src="../content/sources.js"></script>
+  <script src="../content/overlay.js"></script>
+  <script src="../content/main.js"></script>
+</head>
+<body>
+  <div id="info"></div>
+  <nav>
+    <a data-mode="track" data-lang="en">track EN</a><a data-mode="dom" data-lang="en">dom EN</a><a data-mode="net" data-lang="en">net EN</a>
+    <a data-mode="track" data-lang="ru">track RU</a><a data-mode="dom" data-lang="ru">dom RU</a><a data-mode="net" data-lang="ru">net RU</a>
+  </nav>
+  <div id="player"><video id="video" controls muted playsinline></video></div>
+  <script src="test.js"></script>
+</body>
+</html>

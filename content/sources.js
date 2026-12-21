@@ -22,16 +22,22 @@
       if (k !== this.page) { this.page = k; this.tracks.clear(); this.activeKey = null; this.version++; }
     }
 
-    addCapture(url, text) {
+    addCapture(url, text, passive) {
       this.checkPage();
       const cues = SM.parseSubtitles(text);
       if (!cues.length) return;
       const key = this.trackKey(url);
       let tr = this.tracks.get(key);
       if (!tr) {
-        let v = '';
-        try { v = new URL(url, location.href).searchParams.get('v') || ''; } catch (e) { /* ignore */ }
-        tr = { key, url, v, cues: [], seen: new Set(), script: null };
+        let v = '', ytLang = '', tlang = '', hint = '';
+        try {
+          const u = new URL(url, location.href);
+          v = u.searchParams.get('v') || '';
+          if (/timedtext/.test(u.pathname)) { ytLang = (u.searchParams.get('lang') || '').toLowerCase().split('-')[0]; tlang = u.searchParams.get('tlang') || ''; }
+          const m = (u.searchParams.get('lang') || u.searchParams.get('language') || '').toLowerCase() || ((u.pathname.match(/[\/_.-](uk|ukr|ua|en|eng)[\/_.-]/i) || [])[1] || '').toLowerCase();
+          hint = { ukr: 'uk', ua: 'uk', eng: 'en' }[m] || m.split('-')[0];
+        } catch (e) { /* ignore */ }
+        tr = { key, url, v, cues: [], seen: new Set(), script: null, ytLang, tlang, hint, passive: true };
         this.tracks.set(key, tr);
       }
       let added = 0;
@@ -42,8 +48,13 @@
       if (added) {
         tr.cues = SM.normalizeCues(tr.cues);
         tr.script = SM.detectScript(tr.cues.slice(0, 120).map((c) => c.text).join(' '));
+        // language usable as a reference track (never machine auto-translations)
+        tr.refLang = tr.tlang ? null
+          : tr.script === 'uk' ? 'uk'
+          : tr.script === 'latin' && (tr.ytLang === 'en' || tr.hint === 'en') ? 'en'
+          : null;
       }
-      this.activeKey = key;
+      if (!passive || !this.activeKey) { this.activeKey = key; tr.passive = false; }
       this.version++;
     }
 
@@ -53,7 +64,7 @@
       if (tr && SM.isYouTube && tr.v) {
         const vid = SM.ytVideoId();
         if (vid && tr.v !== vid) {
-          tr = [...this.tracks.values()].reverse().find((t) => t.v === vid) || null;
+          tr = [...this.tracks.values()].reverse().find((t) => t.v === vid && !t.passive) || null;
         }
       }
       return tr && tr.cues.length ? tr : null;

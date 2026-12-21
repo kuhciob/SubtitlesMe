@@ -50,7 +50,7 @@
       if (r && r.mode) {
         const names = { en: 'англійські', ru: 'російські', uk: 'українські' };
         const src = { tt: 'доріжка плеєра', net: 'перехоплений файл', dom: 'текст на екрані' }[r.mode];
-        setStatus('ok', 'Субтитри знайдено: ' + (names[r.lang] || (r.lang || '…').toUpperCase()), `${r.cues} реплік · джерело: ${src}`);
+        setStatus('ok', 'Субтитри знайдено: ' + (names[r.lang] || (r.lang || '…').toUpperCase()), `${r.cues} реплік · джерело: ${src}` + (r.siteUk ? ' · український текст із сайту' : ''));
       } else {
         setStatus('warn', 'Субтитрів поки не знайдено', 'Увімкніть субтитри (CC) у плеєрі та запустіть відео. Якщо ви ховали панель ✕ — натисніть кнопку нижче.');
         $('unhide').classList.remove('hidden');

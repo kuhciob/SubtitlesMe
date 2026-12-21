@@ -386,7 +386,7 @@
         const it = el('div', 'it');
         const o = el('div', 'o');
         o.append(el('span', 't', SM.fmtTime(c.start)), document.createTextNode(c.text.replace(/\n/g, ' ')));
-        const u = el('div', 'u', (getTrans && getTrans(c.text)) || '');
+        const u = el('div', 'u', (getTrans && getTrans(c)) || '');
         it.append(o, u);
         it.addEventListener('click', () => this.h.onSeek(c.start));
         this.list.appendChild(it);
@@ -394,12 +394,12 @@
       this.setPanelActive(current, true);
     }
 
-    refreshPanel() {
+    refreshPanel(all) {
       if (!this.panel || !this.getTrans) return;
       const nodes = this.list.children;
       this.panelItems.forEach((c, i) => {
         const u = nodes[i] && nodes[i].lastChild;
-        if (u && !u.textContent) { const t = this.getTrans(c.text); if (t) u.textContent = t; }
+        if (u && (all || !u.textContent)) { const t = this.getTrans(c); if (t) u.textContent = t; }
       });
     }
 

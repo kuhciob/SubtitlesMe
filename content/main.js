@@ -28,6 +28,7 @@
       this.boxHover = false; this.hoverPaused = false; this.clickPaused = false;
       this.netAgree = 0; this.watchAcc = 0; this.lastPoll = 0; this.dispGen = 0; this.preGen = 0;
       this.lookCache = new Map();
+      this.refs = {}; this.refSig = ''; this.refOwned = new Set(); this.refCache = new Map(); this.probed = new Set();
 
       this.onTime = () => this.tick();
       for (const ev of ['timeupdate', 'seeked', 'pause']) video.addEventListener(ev, this.onTime);
@@ -55,6 +56,7 @@
       this.ro.disconnect();
       this.dom.detach();
       this.tt.release();
+      this.releaseRefs();
       if (this.ov) this.ov.destroy();
       this.ov = null;
     }
@@ -77,6 +79,7 @@
       if (!S.enabled || SM.siteDisabled() || this.userHidden) {
         if (this.mode) this.setMode(null);
         this.tt.release();
+        this.releaseRefs();
         return;
       }
       const r = this.v.getBoundingClientRect();
@@ -95,6 +98,7 @@
         else if (this.dom.recent(8000)) mode = 'dom';
       }
       this.setMode(mode, net);
+      this.updateRefs(net);
       if (this.ov) this.ov.position();
       this.trackWatch();
     }
@@ -108,7 +112,7 @@
         this.trackLang = null; this.votes = {}; this.latinDetected = null; this.langP = null;
         this.idx = -1; this.cur = null; this.hist = []; this.cues = null; this.cueKey = '';
         this.preGen++;
-        if (!mode) { this.deactivate(); return; }
+        if (!mode) { this.releaseRefs(); this.deactivate(); return; }
         this.activate();
       }
       if (mode === 'tt' || mode === 'net') {
@@ -117,10 +121,89 @@
         if (key !== this.cueKey) {
           this.cueKey = key; this.cues = cues; this.idx = -1;
           this.prefetch();
-          if (this.ov && this.ov.panel) this.ov.setPanelItems(this.cues, (t) => this.panelTrans(t), SM.cueIndexAt(this.cues, this.v.currentTime));
+          if (this.ov && this.ov.panel) this.ov.setPanelItems(this.cues, (c) => this.panelTrans(c), SM.cueIndexAt(this.cues, this.v.currentTime));
           this.tick(true);
         }
       }
+    }
+
+    /* ---------- second-language tracks provided by the site ---------- */
+    updateRefs(net) {
+      const refs = {};
+      if (this.mode && SM.settings.preferSiteSubs) {
+        // 1) other <video> text tracks (load them silently in 'hidden' mode)
+        const tracks = this.v.textTracks;
+        for (let i = 0; tracks && i < tracks.length; i++) {
+          const t = tracks[i];
+          if (t === this.tt.track || (t.kind !== 'subtitles' && t.kind !== 'captions')) continue;
+          const l = SM.trackLangOf(t);
+          if ((l !== 'uk' && l !== 'en') || refs[l]) continue;
+          if (t.mode === 'disabled') { try { t.mode = 'hidden'; this.refOwned.add(t); } catch (e) { continue; } }
+          const list = t.cues;
+          const n = list ? list.length : 0;
+          if (!n) continue;
+          const sig = n + ':' + list[n - 1].startTime;
+          let c = this.refCache.get(t);
+          if (!c || c.sig !== sig) {
+            const arr = [];
+            for (let k = 0; k < n; k++) arr.push({ start: list[k].startTime, end: list[k].endTime, text: SM.cleanText(list[k].text || '') });
+            c = { sig, cues: SM.normalizeCues(arr) };
+            this.refCache.set(t, c);
+          }
+          if (c.cues.length) refs[l] = { cues: c.cues, src: 'track' };
+        }
+        // 2) other subtitle files the player (or we) downloaded
+        const vid = SM.isYouTube ? SM.ytVideoId() : '';
+        for (const tr of SM.net.tracks.values()) {
+          if ((net && tr === net) || !tr.refLang || refs[tr.refLang] || !tr.cues.length) continue;
+          if (vid && tr.v && tr.v !== vid) continue;
+          refs[tr.refLang] = { cues: tr.cues, src: 'net' };
+        }
+        // 3) YouTube: ask for the human-made Ukrainian/English track of this video
+        if (SM.isYouTube && this.mode === 'net' && net) this.probeYouTube(net, refs);
+      }
+      const sig = Object.keys(refs).map((k) => k + refs[k].cues.length).join(',');
+      this.refs = refs;
+      if (sig !== this.refSig) {
+        this.refSig = sig;
+        this.syncToolbar();
+        this.redraw();
+        if (this.ov) this.ov.refreshPanel(true);
+      }
+    }
+
+    probeYouTube(net, refs) {
+      for (const lang of ['uk', 'en']) {
+        if (refs[lang] || (net.ytLang === lang && !net.tlang)) continue;
+        const k = net.v + '|' + lang;
+        if (this.probed.has(k)) continue;
+        this.probed.add(k);
+        let u;
+        try {
+          u = new URL(net.url, location.href);
+          u.searchParams.set('lang', lang);
+          ['tlang', 'kind', 'name'].forEach((p) => u.searchParams.delete(p));
+        } catch (e) { continue; }
+        fetch(u.toString(), { credentials: 'include' })
+          .then((r) => (r.ok ? r.text() : ''))
+          .then((t) => { if (t && t.length > 40) SM.net.addCapture(u.toString(), t, true); })
+          .catch(() => {});
+      }
+    }
+
+    releaseRefs() {
+      for (const t of this.refOwned) { try { if (t.mode === 'hidden' && t !== this.tt.track) t.mode = 'disabled'; } catch (e) { /* ignore */ } }
+      this.refOwned.clear();
+      this.refs = {};
+      this.refSig = '';
+    }
+
+    // translation of a line taken from the site's own track (null if none matches)
+    siteText(tl, item) {
+      const r = this.refs[tl];
+      if (!r || item.start == null) return null;
+      const end = item.end != null ? item.end : item.start + 1.5;
+      return SM.alignText(r.cues, item.start - (item.end != null ? 0 : 0.3), end);
     }
 
     activate() {
@@ -197,7 +280,7 @@
         else if (!last || last.text !== text) {
           this.hist.push({ text, start: Math.max(0, this.v.currentTime - 0.25) });
           if (this.hist.length > 800) this.hist.shift();
-          if (this.ov && this.ov.panel) this.ov.setPanelItems(this.hist, (t) => this.panelTrans(t), this.hist.length - 1);
+          if (this.ov && this.ov.panel) this.ov.setPanelItems(this.hist, (c) => this.panelTrans(c), this.hist.length - 1);
         }
         this.domVote(text);
       }
@@ -287,12 +370,14 @@
       if (!item || !item.text) { this.view = null; this.ov.render(null); return; }
       const lang = this.lineLang(item.text);
       const plan = this.plan(lang);
-      const val = (p) => (p === 'orig' ? item.text : p ? SM.T.peek(item.text, p.sl, p.tl) : null);
+      const site = {};
+      for (const p of [plan.top, plan.bottom]) if (p && p !== 'orig') site[p.tl] = this.siteText(p.tl, item);
+      const val = (p) => (p === 'orig' ? item.text : p ? (site[p.tl] || SM.T.peek(item.text, p.sl, p.tl)) : null);
       const draw = () => {
         if (gen !== this.dispGen || !this.ov) return;
         const top = plan.top ? val(plan.top) : null;
         const bottom = plan.bottom ? val(plan.bottom) : null;
-        this.view = { top, bottom, plan, lang, text: item.text };
+        this.view = { top, bottom, plan, lang, text: item.text, fromSite: Object.keys(site).filter((k) => site[k]) };
         this.ov.render({
           top, topPending: !!plan.top && top == null, topInteractive: plan.topInteractive,
           bottom, bottomPending: !!plan.bottom && bottom == null, bottomMain: plan.bottomMain,
@@ -300,7 +385,7 @@
       };
       draw();
       for (const p of [plan.top, plan.bottom]) {
-        if (p && p !== 'orig' && SM.T.peek(item.text, p.sl, p.tl) === undefined) {
+        if (p && p !== 'orig' && !site[p.tl] && SM.T.peek(item.text, p.sl, p.tl) === undefined) {
           SM.T.get(item.text, p.sl, p.tl).then((r) => {
             if (r == null && this.ov && !this._warned) { this._warned = true; this.ov.toast('Не вдалося отримати переклад. Перевірте інтернет.'); }
             draw();
@@ -311,11 +396,13 @@
 
     redraw() { this.display(this.cur); }
 
-    panelTrans(text) {
+    panelTrans(c) {
+      const text = c.text;
       const p = this.plan(this.lineLang(text));
       const b = p.bottom === 'orig' ? null : p.bottom;
-      const top = p.top && p.top !== 'orig' ? SM.T.peek(text, p.top.sl, p.top.tl) : null;
-      const bottom = b ? SM.T.peek(text, b.sl, b.tl) : null;
+      const get = (q) => this.siteText(q.tl, c) || SM.T.peek(text, q.sl, q.tl);
+      const top = p.top && p.top !== 'orig' ? get(p.top) : null;
+      const bottom = b ? get(b) : null;
       return [top, bottom].filter(Boolean).join(' — ');
     }
 
@@ -332,6 +419,7 @@
       for (let i = 0; i < order.length; i += 40) {
         const chunk = order.slice(i, i + 40);
         for (const p of pairs) {
+          if (this.refs[p.tl]) continue; // the site provides this language
           await SM.T.prefetch(chunk, p.sl, p.tl);
           if (gen !== this.preGen) return;
         }
@@ -402,7 +490,7 @@
       if (!this.ov) return;
       const items = this.cues || this.hist;
       const cur = this.cues ? SM.cueIndexAt(this.cues, this.v.currentTime) : this.hist.length - 1;
-      this.ov.togglePanel(items, (t) => this.panelTrans(t), cur);
+      this.ov.togglePanel(items, (c) => this.panelTrans(c), cur);
     }
 
     savePhrase() {
@@ -423,7 +511,7 @@
         autoPause: autoPause != null ? autoPause : SM.settings.autoPause,
         transDisplay: SM.settings.transDisplay,
         speed: this.v.playbackRate,
-        info: lang + ' · ' + src,
+        info: lang + ' · ' + src + (this.refs && this.refs.uk ? ' · UA з сайту' : ''),
       });
     }
 
@@ -563,7 +651,8 @@
 
   let prevSettings = { ...SM.settings };
   SM.settingsListeners.add((S) => {
-    const relang = S.ruMode !== prevSettings.ruMode || S.ukMode !== prevSettings.ukMode || S.targetLang !== prevSettings.targetLang;
+    const relang = S.ruMode !== prevSettings.ruMode || S.ukMode !== prevSettings.ukMode || S.targetLang !== prevSettings.targetLang || S.preferSiteSubs !== prevSettings.preferSiteSubs;
+    if (!S.preferSiteSubs && prevSettings.preferSiteSubs) sessions.forEach((x) => x.releaseRefs());
     prevSettings = { ...S };
     for (const s of sessions.values()) {
       if (s.ov) { s.ov.applySettings(); s.syncToolbar(); }
@@ -589,7 +678,7 @@
       if (!msg) return false;
       if (msg.type === 'status') {
         const s = activeSession();
-        if (s) { sendResponse({ mode: s.mode, lang: s.trackLang, cues: s.cues ? s.cues.length : s.hist.length, host: location.hostname }); }
+        if (s) { sendResponse({ mode: s.mode, lang: s.trackLang, cues: s.cues ? s.cues.length : s.hist.length, host: location.hostname, siteUk: !!(s.refs && s.refs.uk) }); }
         return false;
       }
       if (msg.type === 'unhide') { sessions.forEach((s) => { s.userHidden = false; s.poll(); }); return false; }

@@ -25,7 +25,20 @@
     [36.5, 40, "Это был лучший фильм, который я когда-либо видел!"],
   ];
 
+  const UK = [
+    [1, 4, "Привіт! Ласкаво просимо до тестового відео."],
+    [4.5, 8, "Гадаю, нам варто піти, поки не стемніло."],
+    [8.5, 12, "Вона весь ранок шукає свої ключі."],
+    [12.5, 16, "Допоможеш мені з цими коробками?"],
+    [16.5, 20, "Надворі ллє як з відра."],
+    [20.5, 24, "Не хвилюйся, усе буде добре."],
+    [24.5, 28, "У нас скінчилося молоко, тож я сходив у магазин."],
+    [28.5, 32, "Він нарешті зрозумів, як полагодити двигун."],
+    [32.5, 36, "Ходімо вип'ємо кави й поговоримо про це."],
+    [36.5, 40, "Це був найкращий фільм, який я бачив!"],
+  ];
   const q = new URLSearchParams(location.search);
+  const withUk = q.get('uk') === '1';
   const mode = q.get('mode') || 'track';
   const lang = q.get('lang') || 'en';
   const lines = lang === 'ru' ? RU : EN;
@@ -33,10 +46,11 @@
     const u = new URL(location.href);
     u.searchParams.set('mode', a.dataset.mode);
     u.searchParams.set('lang', a.dataset.lang);
+    if (a.dataset.uk) u.searchParams.set('uk', '1'); else u.searchParams.delete('uk');
     a.href = u.toString();
-    if (a.dataset.mode === mode && a.dataset.lang === lang) a.classList.add('cur');
+    if (a.dataset.mode === mode && a.dataset.lang === lang && !!a.dataset.uk === withUk) a.classList.add('cur');
   });
-  document.getElementById('info').textContent = `Сценарій: ${mode} · мова субтитрів: ${lang.toUpperCase()}`;
+  document.getElementById('info').textContent = `Сценарій: ${mode} · мова субтитрів: ${lang.toUpperCase()}${withUk ? ' + українські субтитри сайту' : ''}`;
 
   const video = document.getElementById('video');
 
@@ -68,6 +82,11 @@
     // native text track, like many HTML5 players
     const tr = video.addTextTrack('subtitles', lang === 'ru' ? 'Русский' : 'English', lang);
     for (const [s, e, t] of lines) tr.addCue(new VTTCue(s, e, t));
+    if (withUk) {
+      const uk = video.addTextTrack('subtitles', 'Українська', 'uk');
+      for (const [s, e, t] of UK) uk.addCue(new VTTCue(s, e, t));
+      uk.mode = 'disabled';
+    }
     tr.mode = 'showing';
   } else if (mode === 'dom') {
     // custom player that renders its own caption element
@@ -87,7 +106,9 @@
     const box = document.createElement('div');
     box.className = 'xx-text';
     document.getElementById('player').appendChild(box);
-    fetch('data:text/vtt;charset=utf-8,' + encodeURIComponent(vtt)).then((r) => r.text()).then(() => {
+    const ukVtt = 'WEBVTT\n\n' + UK.map(([s, e, t], i) => `${i + 1}\n${fmt(s)} --> ${fmt(e)}\n${t}\n`).join('\n');
+    const pre = withUk ? fetch('data:text/vtt;charset=utf-8,' + encodeURIComponent(ukVtt)).then((r) => r.text()) : Promise.resolve();
+    pre.then(() => fetch('data:text/vtt;charset=utf-8,' + encodeURIComponent(vtt))).then((r) => r.text()).then(() => {
       setInterval(() => {
         const t = video.currentTime;
         const l = lines.find(([s, e]) => t >= s && t < e);

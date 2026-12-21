@@ -25,6 +25,7 @@
     hotkeys: true,
     useCaptured: true,
     hideNative: true,
+    preferSiteSubs: true,       // брати українські (та англійські) субтитри сайту, якщо вони є
     speakRate: 0.95,
   };
 
@@ -188,6 +189,32 @@
   SM.cueAt = (cues, t) => {
     const i = SM.cueIndexAt(cues, t);
     return i >= 0 && t < cues[i].end ? i : -1;
+  };
+
+  // text of cues overlapping [start, end] (aligning a second language track by time)
+  SM.alignText = (cues, start, end) => {
+    if (!cues || !cues.length) return null;
+    const i0 = Math.max(0, SM.cueIndexAt(cues, start) - 2);
+    const out = [];
+    for (let i = i0; i < cues.length && cues[i].start < end; i++) {
+      const c = cues[i];
+      const ov = Math.min(end, c.end) - Math.max(start, c.start);
+      if (ov <= 0) continue;
+      const dur = Math.max(0.1, c.end - c.start), len = Math.max(0.1, end - start);
+      if (ov >= 0.45 * Math.min(dur, len) || ov >= 0.8) out.push(c.text);
+    }
+    return out.length ? out.join(' ').replace(/\s*\n\s*/g, ' ') : null;
+  };
+
+  // language of a <video> text track: 'uk' | 'en' | 'ru' | other code | ''
+  SM.trackLangOf = (t) => {
+    const l = String(t.language || '').toLowerCase().split(/[-_]/)[0];
+    if (l) return l === 'ua' ? 'uk' : l;
+    const label = String(t.label || '');
+    if (/укр|ukr|україн|ukrain/i.test(label)) return 'uk';
+    if (/eng|англ/i.test(label)) return 'en';
+    if (/рус|russ|рос/i.test(label)) return 'ru';
+    return '';
   };
 
   /* ---------- translation cache (content side) ---------- */

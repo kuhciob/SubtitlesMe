@@ -29,7 +29,7 @@
     toolbarCollapsed: false,    // панель керування над відео згорнута до значка
     panelPush: true,            // транскрипт зсуває відео, а не накриває
     panelWidth: 360,            // ширина транскрипту, px
-    translateEngine: 'auto',    // 'auto' — офлайн-переклад Chrome, якщо увімкнений, інакше Google; 'google'
+    translateEngine: 'google',  // 'google' (за замовчуванням) або 'auto' — офлайн-переклад Chrome, якщо увімкнений, інакше Google
     mergeSentences: true,       // склеювати розірвані між репліками речення перед перекладом
     speakRate: 0.95,
   };

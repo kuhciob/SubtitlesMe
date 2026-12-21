@@ -153,7 +153,7 @@ async function ensureOffscreen() {
 }
 
 function builtinWanted(sl, tl) {
-  if ((bgSettings.translateEngine || 'auto') !== 'auto') return false;
+  if ((bgSettings.translateEngine || 'google') !== 'auto') return false;
   if (!BUILTIN_LANGS.has(sl) || !BUILTIN_LANGS.has(tl) || sl === tl) return false;
   const st = btState.get(sl + '|' + tl);
   if (st && st.state !== 'ok') {

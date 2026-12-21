@@ -49,7 +49,7 @@
     btn.style.display = 'none';
     box.textContent = '';
     box.append(line, btn);
-    const engine = (SM.settings && SM.settings.translateEngine) || 'auto';
+    const engine = (SM.settings && SM.settings.translateEngine) || 'google';
     const show = (st) => {
       btn.style.display = 'none';
       if (engine === 'google') { line.textContent = 'Переклад: Google'; return; }

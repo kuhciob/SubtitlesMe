@@ -65,6 +65,10 @@
 .panel .rz{position:absolute;left:-4px;top:0;bottom:0;width:8px;cursor:ew-resize;z-index:2}
 .panel .rz:hover,.panel .rz.on{background:rgba(59,130,246,.55)}
 .panel .pw{font-weight:400;color:#7f8aa3;font-size:11px}
+.dock{position:fixed;top:0;right:0;bottom:0;width:var(--pw);pointer-events:none;font-family:"Segoe UI",Roboto,Arial,sans-serif}
+.dock .panel{background:#0f1117;border-left:1px solid rgba(255,255,255,.1);box-shadow:-6px 0 24px rgba(0,0,0,.35)}
+.dock .panel .it{padding:9px 14px;border-bottom:1px solid rgba(255,255,255,.05)}
+.dock .panel .o{font-size:14.5px}
 .toolbar.collapsed{display:none}
 .mini{position:absolute;top:10px;right:10px;display:none;align-items:center;gap:6px;background:rgba(18,20,28,.86);color:#9ecbff;font:700 12px/1 "Segoe UI",Arial,sans-serif;padding:7px 10px;border-radius:16px;pointer-events:auto;cursor:pointer;opacity:0;transition:opacity .2s;box-shadow:0 4px 18px rgba(0,0,0,.35);user-select:none}
 .mini.on{display:flex}
@@ -154,10 +158,8 @@
     mount() {
       const fs = document.fullscreenElement || document.webkitFullscreenElement;
       const parent = fs && fs !== this.video ? fs : document.documentElement;
-      if (this.host.parentNode !== parent) {
-        parent.appendChild(this.host);
-        if (this.panel) { this.applyPanelWidth(this.pw); return; }
-      }
+      if (this.host.parentNode !== parent) parent.appendChild(this.host);
+      if (this.panel && this.wantDock() !== !!this.docked) { this.applyPanelWidth(this.pw); return; }
       this.position();
     }
 
@@ -169,14 +171,14 @@
       this.host.style.display = 'block';
       const s = this.host.style;
       let ext = 0;
-      if (this.panel) {
+      if (this.panel && !this.docked) {
         if (this.squeeze) {
           const anchor = this.sqBox && this.sqBox.isConnected ? this.sqBox.getBoundingClientRect() : r;
           ext = Math.max(this.pw, Math.round(anchor.right + this.pw - r.right));
         } else ext = this.pw;
         this.frame.style.setProperty('--ext', ext + 'px');
       }
-      s.left = r.left + 'px'; s.top = r.top + 'px'; s.width = (r.width + (this.squeeze ? ext : 0)) + 'px'; s.height = r.height + 'px';
+      s.left = r.left + 'px'; s.top = r.top + 'px'; s.width = (r.width + (this.squeeze && !this.docked ? ext : 0)) + 'px'; s.height = r.height + 'px';
       const scale = Math.max(0.6, Math.min(1.7, r.height / 640));
       const fsz = Math.round(SM.settings.fontSize * scale);
       if (fsz !== this._fs) { this._fs = fsz; this.frame.style.setProperty('--fs', fsz + 'px'); }
@@ -393,7 +395,7 @@
 
     /* ---------- transcript panel ---------- */
     togglePanel(items, getTrans, current) {
-      if (this.panel) { this.panel.remove(); this.panel = null; this.frame.classList.remove('withpanel'); this.setSqueeze(0); return false; }
+      if (this.panel) { this.panel.remove(); this.panel = null; this.frame.classList.remove('withpanel'); this.setSqueeze(0); this.undock(); this.docked = false; if (this.dockHost) this.dockHost.style.display = 'none'; this.position(); return false; }
       this.panel = el('div', 'panel');
       const ph = el('div', 'ph');
       this.pwLabel = el('span', 'pw', '');
@@ -403,8 +405,6 @@
       this.bindResize(rz);
       this.list = el('div', 'list');
       this.panel.append(rz, ph, this.list);
-      this.frame.appendChild(this.panel);
-      this.frame.classList.add('withpanel');
       this.pwSetting = SM.settings.panelWidth;
       this.applyPanelWidth(SM.settings.panelWidth);
       this.setPanelItems(items, getTrans, current);
@@ -449,8 +449,34 @@
       }
     }
 
+    // top-level page, not fullscreen → a sidebar docked to the right edge of the window
+    wantDock() {
+      const fs = document.fullscreenElement || document.webkitFullscreenElement;
+      return window === window.top && !fs;
+    }
+
     applyPanelWidth(w) {
       if (!this.panel) return;
+      const dock = this.wantDock();
+      if (dock) {
+        const pw = Math.round(Math.max(220, Math.min(Math.max(260, innerWidth * 0.6), w || 360)));
+        this.pw = pw;
+        this.pwLabel.textContent = pw + ' px';
+        this.frame.classList.remove('withpanel');
+        this.ensureDockHost();
+        this.dockFrame.style.setProperty('--pw', pw + 'px');
+        if (this.panel.parentNode !== this.dockFrame) this.dockFrame.appendChild(this.panel);
+        this.dockHost.style.display = 'block';
+        if (!this.docked) { this.setSqueeze(0); this.docked = true; }
+        if (SM.settings.panelPush) this.dockPage(pw); else this.undock();
+        this.position();
+        return;
+      }
+      // fullscreen or inside a frame: panel lives inside the player
+      if (this.docked) { this.undock(); this.docked = false; }
+      if (this.dockHost) this.dockHost.style.display = 'none';
+      if (this.panel.parentNode !== this.frame) this.frame.appendChild(this.panel);
+      this.frame.classList.add('withpanel');
       this.setSqueeze(0); // measure the player at its natural size
       const r0 = this.video.getBoundingClientRect();
       const maxW = Math.max(220, Math.min(900, Math.round(r0.width * 0.65)));
@@ -460,6 +486,74 @@
       this.pwLabel.textContent = pw + ' px';
       if (SM.settings.panelPush) this.setSqueeze(pw);
       this.position();
+    }
+
+    ensureDockHost() {
+      if (this.dockHost) { if (!this.dockHost.isConnected) document.documentElement.appendChild(this.dockHost); return; }
+      this.dockHost = document.createElement('subtitlesme-dock');
+      this.dockHost.style.cssText = 'all:initial;position:fixed;top:0;right:0;width:0;height:0;z-index:2147483647;display:block;';
+      const root = this.dockHost.attachShadow({ mode: 'closed' });
+      const st = el('style'); st.textContent = CSS; root.appendChild(st);
+      this.dockFrame = el('div', 'dock');
+      root.appendChild(this.dockFrame);
+      for (const t of ['click', 'dblclick', 'mousedown', 'mouseup', 'pointerdown', 'pointerup', 'keydown', 'wheel', 'contextmenu']) {
+        this.dockHost.addEventListener(t, (e) => e.stopPropagation(), { passive: t === 'wheel' });
+      }
+      document.documentElement.appendChild(this.dockHost);
+    }
+
+    // narrow the page so the player sits left of the sidebar
+    dockPage(pw) {
+      SM.ensureSqueezeStyle();
+      const html = document.documentElement;
+      if (!html.hasAttribute('data-sm-dock')) {
+        // fixed-position things touching the right edge (headers, players) don't follow the page width:
+        // record their natural geometry before the page is narrowed
+        this.undock();
+        const found = new Set();
+        const consider = (n) => {
+          for (; n && n !== html && n !== document.body; n = n.parentElement) {
+            if (found.has(n) || n === this.host || n === this.dockHost) continue;
+            const cs = getComputedStyle(n);
+            if (cs.position !== 'fixed') continue;
+            const r = n.getBoundingClientRect();
+            if (r.width > 120 && r.right > innerWidth - 4) found.add(n);
+          }
+        };
+        this.dockHost.style.display = 'none';
+        this.host.style.visibility = 'hidden';
+        for (let y = 2; y < innerHeight; y += Math.max(40, innerHeight / 14)) {
+          for (const n of document.elementsFromPoint(innerWidth - 3, y)) consider(n);
+        }
+        consider(this.video);
+        this.dockHost.style.display = 'block';
+        this.host.style.visibility = '';
+        this.dockFixed = [...found].map((n) => { const r = n.getBoundingClientRect(); return { n, left: r.left, width: r.width }; });
+        html.setAttribute('data-sm-dock', '');
+      }
+      html.style.setProperty('--sm-dock', pw + 'px');
+      for (const f of this.dockFixed || []) {
+        const w = Math.round(Math.min(f.width, innerWidth - pw - Math.max(0, f.left)));
+        if (w < 100) continue;
+        f.n.style.setProperty('--sm-fw', w + 'px');
+        f.n.setAttribute('data-sm-dock-fixed', '');
+      }
+      window.dispatchEvent(new Event('resize')); // let players re-layout to the new width
+      // still under the sidebar (absolutely sized players)? shrink the video itself
+      this.setSqueeze(0);
+      const vr = this.video.getBoundingClientRect();
+      const over = Math.round(vr.right - (innerWidth - pw));
+      if (over > 20) this.setSqueeze(over);
+    }
+
+    undock() {
+      const html = document.documentElement;
+      html.removeAttribute('data-sm-dock');
+      html.style.removeProperty('--sm-dock');
+      for (const f of this.dockFixed || []) { f.n.removeAttribute('data-sm-dock-fixed'); f.n.style.removeProperty('--sm-fw'); }
+      this.dockFixed = null;
+      if (this.docked) this.setSqueeze(0);
+      window.dispatchEvent(new Event('resize'));
     }
 
     // the outermost element that is "the player": same width as the video (controls may add height)
@@ -535,7 +629,7 @@
       });
     }
 
-    destroy() { if (this.squeeze) this.setSqueeze(0); this.host.remove(); }
+    destroy() { if (this.squeeze) this.setSqueeze(0); if (this.docked) this.undock(); if (this.dockHost) this.dockHost.remove(); this.host.remove(); }
   }
 
   let squeezeStyle = null;
@@ -543,7 +637,7 @@
     if (squeezeStyle && squeezeStyle.isConnected) return;
     squeezeStyle = document.createElement('style');
     squeezeStyle.id = 'subtitlesme-squeeze';
-    squeezeStyle.textContent = '[data-sm-squeeze-box]{width:var(--sm-w) !important;max-width:var(--sm-w) !important;min-width:0 !important;flex:0 0 auto !important;margin-right:0 !important;transition:none !important}\nvideo[data-sm-squeeze]{width:calc(100% - var(--sm-pw)) !important;max-width:calc(100% - var(--sm-pw)) !important;left:0 !important;right:auto !important;margin-left:0 !important;object-fit:contain !important;transition:none !important}';
+    squeezeStyle.textContent = '[data-sm-squeeze-box]{width:var(--sm-w) !important;max-width:var(--sm-w) !important;min-width:0 !important;flex:0 0 auto !important;margin-right:0 !important;transition:none !important}\nvideo[data-sm-squeeze]{width:calc(100% - var(--sm-pw)) !important;max-width:calc(100% - var(--sm-pw)) !important;left:0 !important;right:auto !important;margin-left:0 !important;object-fit:contain !important;transition:none !important}\nhtml[data-sm-dock]{margin-right:var(--sm-dock) !important;width:auto !important;overflow-x:hidden !important}\n[data-sm-dock-fixed]{width:var(--sm-fw) !important;max-width:var(--sm-fw) !important;right:auto !important;transition:none !important}';
     (document.head || document.documentElement).appendChild(squeezeStyle);
   };
 

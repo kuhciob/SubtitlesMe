@@ -1,0 +1,34 @@
+<!DOCTYPE html>
+<html lang="uk">
+<head>
+  <meta charset="utf-8">
+  <title>SubtitlesMe — fixed full-window player</title>
+  <style>
+    body{margin:0;background:#111;color:#ddd;font:14px Arial,sans-serif}
+    header{position:fixed;top:0;left:0;width:100%;height:50px;background:#222;display:flex;align-items:center;justify-content:space-between;padding:0 14px;box-sizing:border-box;z-index:5}
+    #cdnplayer{position:fixed;top:50px;left:0;right:0;bottom:0;background:#000}
+    #cdnplayer pjsdiv{position:absolute;inset:0;display:block}
+    #cdnplayer video{position:absolute;left:0;top:0;width:100%;height:100%;}
+    .ctrl{position:absolute;left:0;right:0;bottom:0;height:40px;background:rgba(0,0,0,.6);display:flex;align-items:center;justify-content:space-between;padding:0 10px}
+  </style>
+  <script src="mock-chrome.js"></script>
+  <script src="../content/inject.js"></script>
+  <script src="../content/util.js"></script>
+  <script src="../content/parsers.js"></script>
+  <script src="../content/sources.js"></script>
+  <script src="../content/overlay.js"></script>
+  <script src="../content/main.js"></script>
+</head>
+<body>
+  <header><b>Logo</b><span>Account ▾</span></header><div class="page">
+    <div class="main">
+      <h3>Фільм (макет HDRezka / PlayerJS)</h3>
+      <div id="cdnplayer"><pjsdiv><video id="video" muted playsinline></video></pjsdiv><div class="ctrl"><span>▶ 0:00</span><span>⚙ ⛶</span></div></div>
+    </div>
+    <div class="side">Бокова панель сайту</div>
+  </div>
+  <div id="info" hidden></div><div id="player" hidden></div>
+  <script>history.replaceState(null, '', '?mode=track&lang=en&uk=1&canvas=1');</script>
+  <script src="test.js"></script>
+</body>
+</html>

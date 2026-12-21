@@ -87,6 +87,15 @@
   const vtt = 'WEBVTT\n\n' + lines.map(([s, e, t], i) => `${i + 1}\n${fmt(s)} --> ${fmt(e)}\n${t}\n`).join('\n');
   function fmt(s) { const m = Math.floor(s / 60), x = (s % 60).toFixed(3).padStart(6, '0'); return `00:${String(m).padStart(2, '0')}:${x}`; }
 
+  if (q.get('twin')) {
+    // a second same-size <video> without media (preview / ad slot), like some players keep
+    const tw = document.createElement('video');
+    tw.muted = true;
+    tw.style.cssText = 'position:absolute;inset:0;width:100%;height:100%;pointer-events:none;opacity:.01';
+    document.getElementById('player').style.position = 'relative';
+    document.getElementById('player').appendChild(tw);
+  }
+
   if (mode === 'track') {
     // native text track, like many HTML5 players
     const tr = video.addTextTrack('subtitles', lang === 'ru' ? 'Русский' : 'English', lang);

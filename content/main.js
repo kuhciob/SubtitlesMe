@@ -13,6 +13,8 @@
   });
 
   const sessions = new Map();
+  let sessionSeq = 0;
+  SM.__sessions = sessions; // for debugging
   const SPEEDS = [1, 0.9, 0.75, 0.6, 1.25];
 
   class Session {
@@ -22,7 +24,7 @@
       this.dom = new SM.DomWatcher(video, (t) => this.onDomText(t));
       this.ov = null;
       this.mode = null; this.ident = ''; this.cues = null; this.cueKey = ''; this.idx = -1;
-      this.cur = null; this.view = null; this.hist = [];
+      this.cur = null; this.view = null; this.hist = []; this.histSrc = ''; this.order = ++sessionSeq;
       this.trackLang = null; this.votes = {}; this.latinDetected = null; this.detecting = false;
       this.userHidden = false; this.lastAutoPauseIdx = -1; this.heldText = null;
       this.boxHover = false; this.hoverPaused = false; this.clickPaused = false;
@@ -62,10 +64,22 @@
     }
 
     area() { const r = this.v.getBoundingClientRect(); return r.width * r.height; }
+    // players may keep extra <video> elements (previews, ads) of the same size: one primary only
+    score() {
+      const v = this.v, a = this.area();
+      if (a < 200 * 110) return 0;
+      const live = v.readyState >= 2 || v.currentTime > 0;
+      return a * (live ? 1 : 0.05) * (!v.paused ? 1.2 : 1) + Math.min(v.currentTime, 1e5) * 1e-3;
+    }
     isPrimary() {
-      const a = this.area();
-      if (a < 200 * 110) return false;
-      for (const s of sessions.values()) if (s !== this && s.area() > a) return false;
+      const sc = this.score();
+      if (!sc) return false;
+      for (const s of sessions.values()) {
+        if (s === this) continue;
+        const o = s.score();
+        if (o > sc) return false;
+        if (o === sc && s.order < this.order) return false;
+      }
       return true;
     }
 
@@ -93,9 +107,9 @@
       if (big) {
         if (this.tt.cues.length) mode = 'tt';
         else if (SM.isYouTube) {
-          if (ytCaptionsOn(this.v)) mode = net && this.isPrimary() ? 'net' : (this.dom.recent(8000) ? 'dom' : null);
+          if (ytCaptionsOn(this.v)) mode = net && this.isPrimary() ? 'net' : (this.isPrimary() && this.dom.recent(this.mode === 'dom' ? 600000 : 8000) ? 'dom' : null);
         } else if (net && this.isPrimary() && (this.netAgree >= 2 || (S.useCaptured && !this.dom.recent(8000)))) mode = 'net';
-        else if (this.dom.recent(8000)) mode = 'dom';
+        else if (this.isPrimary() && this.dom.recent(this.mode === 'dom' ? 600000 : 8000)) mode = 'dom';
       }
       this.setMode(mode, net);
       this.updateRefs(net);
@@ -110,7 +124,7 @@
       if (ident !== this.ident) {
         this.ident = ident; this.mode = mode;
         this.trackLang = null; this.votes = {}; this.latinDetected = null; this.langP = null;
-        this.idx = -1; this.cur = null; this.hist = []; this.cues = null; this.cueKey = '';
+        this.idx = -1; this.cur = null; this.cues = null; this.cueKey = '';
         this.preGen++;
         if (!mode) { this.releaseRefs(); this.deactivate(); return; }
         this.activate();
@@ -265,7 +279,7 @@
         const ok = !!SM.net.pickByText(text, this.v.currentTime);
         this.netAgree = Math.max(-5, Math.min(5, this.netAgree + (ok ? 1 : -1)));
       }
-      if (this.mode !== 'dom') return;
+      if (this.mode !== 'dom') { if (text && !this.mode && this.isPrimary()) this.recordHist(text, false); return; }
       const prev = this.cur && this.cur.text;
       const growing = prev && text && text.startsWith(prev.slice(0, Math.max(3, prev.length - 2)));
       if (SM.settings.autoPause && prev && text !== prev && !growing && !this.v.paused) {
@@ -279,16 +293,36 @@
 
     showDom(text, growing) {
       if (text) {
-        const last = this.hist[this.hist.length - 1];
-        if (growing && last) last.text = text;
-        else if (!last || last.text !== text) {
-          this.hist.push({ text, start: Math.max(0, this.v.currentTime - 0.25) });
-          if (this.hist.length > 800) this.hist.shift();
-          if (this.ov && this.ov.panel) this.ov.setPanelItems(this.hist, (c) => this.panelTrans(c), this.hist.length - 1);
-        }
+        this.recordHist(text, growing);
         this.domVote(text);
       }
       this.display(text ? { text, start: this.v.currentTime } : (SM.settings.keepLastLine ? this.cur : null));
+    }
+
+    // transcript of DOM captions: recorded whether or not the panel is open
+    recordHist(text, growing) {
+      {
+        const src = (this.v.currentSrc || this.v.src || '') + '|' + SM.pageKey();
+        if (src !== this.histSrc) { this.histSrc = src; this.hist = []; }
+        const t = Math.max(0, this.v.currentTime - 0.25);
+        const h = this.hist;
+        const last = this.lastHist;
+        if (growing && last && h.includes(last)) last.text = text;
+        else if (!last || last.text !== text) {
+          // keep the transcript in time order; skip a line already recorded around this moment (after seeking back)
+          let at = h.length;
+          while (at > 0 && h[at - 1].start > t) at--;
+          const near = h.slice(Math.max(0, at - 3), at + 3).find((x) => x.text === text && Math.abs(x.start - t) < 6);
+          if (near) this.lastHist = near;
+          else {
+            const item = { text, start: t };
+            h.splice(at, 0, item);
+            this.lastHist = item;
+            if (h.length > 2000) h.shift();
+          }
+          if (this.ov && this.ov.panel) this.ov.setPanelItems(h, (c) => this.panelTrans(c), h.indexOf(this.lastHist));
+        }
+      }
     }
 
     domVote(text) {
@@ -462,10 +496,12 @@
       }
       const h = this.hist;
       if (!h.length) return null;
-      const showing = this.cur && this.cur.text && h[h.length - 1].text === this.cur.text;
-      if (dir === 0) return h[h.length - 1].start;
-      if (dir < 0) { const k = showing ? h.length - 2 : h.length - 1; return h[Math.max(0, k)].start; }
-      return null;
+      let li = this.lastHist ? h.indexOf(this.lastHist) : -1;
+      if (li < 0) li = h.length - 1;
+      const showing = this.cur && this.cur.text && h[li].text === this.cur.text;
+      if (dir === 0) return h[li].start;
+      if (dir < 0) { const k = showing ? li - 1 : li; return h[Math.max(0, k)].start; }
+      return li + 1 < h.length ? h[li + 1].start : null;
     }
 
     prev() { const t = this.navTarget(-1); if (t != null) this.seek(t); }
@@ -500,8 +536,26 @@
     togglePanel() {
       if (!this.ov) return;
       const items = this.cues || this.hist;
-      const cur = this.cues ? SM.cueIndexAt(this.cues, this.v.currentTime) : this.hist.length - 1;
-      this.ov.togglePanel(items, (c) => this.panelTrans(c), cur);
+      const cur = this.cues ? SM.cueIndexAt(this.cues, this.v.currentTime) : (this.lastHist ? this.hist.indexOf(this.lastHist) : this.hist.length - 1);
+      const open = this.ov.togglePanel(items, (c) => this.panelTrans(c), cur);
+      if (open && !this.cues) this.fillHistTrans();
+    }
+
+    // translate transcript lines recorded before the overlay showed them
+    async fillHistTrans() {
+      const byPair = new Map();
+      for (const c of this.hist) {
+        if (this.panelTrans(c)) continue;
+        const p = this.plan(this.lineLang(c.text));
+        for (const q of [p.top, p.bottom]) {
+          if (!q || q === 'orig') continue;
+          const k = q.sl + '|' + q.tl;
+          if (!byPair.has(k)) byPair.set(k, { q, texts: [] });
+          byPair.get(k).texts.push(c.text);
+        }
+      }
+      for (const { q, texts } of byPair.values()) await SM.T.prefetch(texts, q.sl, q.tl);
+      if (this.ov) this.ov.refreshPanel();
     }
 
     savePhrase() {

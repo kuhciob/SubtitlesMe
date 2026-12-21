@@ -34,7 +34,7 @@
 .toolbar.show,.toolbar:hover{opacity:1;transform:none}
 .toolbar .on{background:#3b82f6;color:#fff}
 .toolbar .brand{font:700 12px/1 "Segoe UI",Arial,sans-serif;color:#9ecbff;padding:0 6px 0 4px;letter-spacing:.3px}
-.toolbar .info{font:500 11px/1 "Segoe UI",Arial,sans-serif;color:#9aa3b5;padding:0 4px}
+.toolbar .info{font:500 11px/1 "Segoe UI",Arial,sans-serif;color:#9aa3b5;padding:0 4px;white-space:nowrap}
 .tip{position:absolute;width:320px;max-width:90%;background:#161922;color:#e9ecf3;border:1px solid rgba(255,255,255,.12);border-radius:12px;padding:12px 14px;pointer-events:auto;box-shadow:0 10px 30px rgba(0,0,0,.5);font:14px/1.4 "Segoe UI",Roboto,Arial,sans-serif;z-index:5;text-align:left}
 .tip .hd{display:flex;align-items:baseline;gap:8px;flex-wrap:wrap}
 .tip .word{font-size:20px;font-weight:700;color:#fff}
@@ -49,7 +49,7 @@
 .tip .acts .done{background:#16a34a;color:#fff}
 .tip a{color:#8ab4ff;font-size:12px;text-decoration:none;align-self:center;margin-left:auto}
 .tip .x{position:absolute;top:6px;right:8px;padding:2px 6px;background:none;color:#8a93a6;font-size:16px}
-.panel{position:absolute;top:0;right:0;bottom:0;width:min(400px,42%);background:rgba(14,16,23,.95);color:#e5e8ef;pointer-events:auto;display:flex;flex-direction:column;font:14px/1.4 "Segoe UI",Roboto,Arial,sans-serif;border-left:1px solid rgba(255,255,255,.08)}
+.panel{position:absolute;top:0;right:0;bottom:0;width:var(--pw);background:rgba(14,16,23,.95);color:#e5e8ef;pointer-events:auto;display:flex;flex-direction:column;font:14px/1.4 "Segoe UI",Roboto,Arial,sans-serif;border-left:1px solid rgba(255,255,255,.08)}
 .panel .ph{display:flex;align-items:center;gap:8px;padding:10px 12px;border-bottom:1px solid rgba(255,255,255,.08);font-weight:600}
 .panel .ph span{flex:1}
 .panel .list{flex:1;overflow:auto;padding:6px 0;overscroll-behavior:contain}
@@ -59,8 +59,14 @@
 .panel .t{color:#6f7a90;font-size:11px;margin-right:6px}
 .panel .o{color:#fff}
 .panel .u{color:#ffd54a;font-size:13px;margin-top:2px}
-.withpanel .box{left:calc((100% - min(400px,42%)) / 2);max-width:56%}
-.withpanel .toast{left:calc((100% - min(400px,42%)) / 2)}
+.withpanel .box{left:calc((100% - var(--pw)) / 2);max-width:calc((100% - var(--pw)) * .94)}
+.withpanel .toast{left:calc((100% - var(--pw)) / 2)}
+.withpanel .toolbar,.withpanel .mini{right:calc(var(--pw) + 10px)}
+.toolbar.collapsed{display:none}
+.mini{position:absolute;top:10px;right:10px;display:none;align-items:center;gap:6px;background:rgba(18,20,28,.86);color:#9ecbff;font:700 12px/1 "Segoe UI",Arial,sans-serif;padding:7px 10px;border-radius:16px;pointer-events:auto;cursor:pointer;opacity:0;transition:opacity .2s;box-shadow:0 4px 18px rgba(0,0,0,.35);user-select:none}
+.mini.on{display:flex}
+.mini.show,.mini:hover{opacity:1}
+.mini:hover{background:rgba(40,44,58,.95)}
 .toast{position:absolute;left:50%;top:16%;transform:translateX(-50%);background:rgba(18,20,28,.92);color:#fff;padding:8px 14px;border-radius:9px;font:500 14px/1.3 "Segoe UI",Arial,sans-serif;opacity:0;transition:opacity .2s;pointer-events:none;white-space:nowrap}
 .toast.show{opacity:1}
 `;
@@ -122,8 +128,13 @@
         btn('☰', 'Транскрипт (R)', () => h.onTogglePanel()),
         btn('📚', 'Особистий кабінет', () => h.onOpenDashboard()),
         btn('✕', 'Сховати SubtitlesMe для цього відео', () => h.onHide()),
+        btn('▴', 'Згорнути панель (розгорнути — кнопка «SM»)', () => SM.saveSettings({ toolbarCollapsed: true })),
       );
       this.frame.appendChild(this.toolbar);
+      this.mini = el('div', 'mini', 'SM ▾');
+      this.mini.title = 'SubtitlesMe: розгорнути панель керування';
+      this.mini.addEventListener('click', (e) => { e.stopPropagation(); SM.saveSettings({ toolbarCollapsed: false }); });
+      this.frame.appendChild(this.mini);
 
       this.tip = el('div', 'tip hide');
       this.frame.appendChild(this.tip);
@@ -151,7 +162,7 @@
       if (!visible) { this.host.style.display = 'none'; return; }
       this.host.style.display = 'block';
       const s = this.host.style;
-      s.left = r.left + 'px'; s.top = r.top + 'px'; s.width = r.width + 'px'; s.height = r.height + 'px';
+      s.left = r.left + 'px'; s.top = r.top + 'px'; s.width = (r.width + (this.squeeze || 0)) + 'px'; s.height = r.height + 'px';
       const scale = Math.max(0.6, Math.min(1.7, r.height / 640));
       const fsz = Math.round(SM.settings.fontSize * scale);
       if (fsz !== this._fs) { this._fs = fsz; this.frame.style.setProperty('--fs', fsz + 'px'); }
@@ -169,6 +180,8 @@
       this.box.style.bottom = S.bottomOffset + '%';
       this.box.classList.toggle('bg', S.bgOpacity > 0);
       this.box.classList.toggle('hl', !!S.highlightSaved);
+      this.toolbar.classList.toggle('collapsed', !!S.toolbarCollapsed);
+      this.mini.classList.toggle('on', !!S.toolbarCollapsed);
       this.position();
       this.render(this.state);
     }
@@ -182,8 +195,9 @@
 
     showToolbar() {
       this.toolbar.classList.add('show');
+      this.mini.classList.add('show');
       clearTimeout(this._tbT);
-      this._tbT = setTimeout(() => this.toolbar.classList.remove('show'), 2600);
+      this._tbT = setTimeout(() => { this.toolbar.classList.remove('show'); this.mini.classList.remove('show'); }, 2600);
     }
 
     toast(msg) {
@@ -364,7 +378,15 @@
 
     /* ---------- transcript panel ---------- */
     togglePanel(items, getTrans, current) {
-      if (this.panel) { this.panel.remove(); this.panel = null; this.frame.classList.remove('withpanel'); return false; }
+      if (this.panel) { this.panel.remove(); this.panel = null; this.frame.classList.remove('withpanel'); this.setSqueeze(0); return false; }
+      const r0 = this.video.getBoundingClientRect();
+      const pw = Math.round(Math.max(230, Math.min(400, r0.width * 0.34)));
+      this.frame.style.setProperty('--pw', pw + 'px');
+      if (SM.settings.panelPush) {
+        this.setSqueeze(pw);
+        // the site refused to resize its video: fall back to an overlay panel
+        if (this.video.getBoundingClientRect().width > r0.width - pw * 0.5) this.setSqueeze(0);
+      }
       this.panel = el('div', 'panel');
       const ph = el('div', 'ph');
       ph.append(el('span', '', 'Транскрипт'), btn('×', 'Закрити (R)', () => this.togglePanel()));
@@ -414,8 +436,31 @@
       }
     }
 
-    destroy() { this.host.remove(); }
+    // shrink the video so the transcript sits beside it instead of covering it
+    setSqueeze(px) {
+      this.squeeze = px || 0;
+      if (this.squeeze) {
+        SM.ensureSqueezeStyle();
+        this.video.style.setProperty('--sm-pw', this.squeeze + 'px');
+        this.video.setAttribute('data-sm-squeeze', '');
+      } else {
+        this.video.removeAttribute('data-sm-squeeze');
+        this.video.style.removeProperty('--sm-pw');
+      }
+      this.position();
+    }
+
+    destroy() { if (this.squeeze) this.setSqueeze(0); this.host.remove(); }
   }
+
+  let squeezeStyle = null;
+  SM.ensureSqueezeStyle = () => {
+    if (squeezeStyle && squeezeStyle.isConnected) return;
+    squeezeStyle = document.createElement('style');
+    squeezeStyle.id = 'subtitlesme-squeeze';
+    squeezeStyle.textContent = 'video[data-sm-squeeze]{width:calc(100% - var(--sm-pw)) !important;max-width:calc(100% - var(--sm-pw)) !important;left:0 !important;right:auto !important;margin-left:0 !important;object-fit:contain !important;transition:none !important}';
+    (document.head || document.documentElement).appendChild(squeezeStyle);
+  };
 
   SM.Overlay = Overlay;
 })();

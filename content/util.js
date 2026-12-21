@@ -26,6 +26,8 @@
     useCaptured: true,
     hideNative: true,
     preferSiteSubs: true,       // брати українські (та англійські) субтитри сайту, якщо вони є
+    toolbarCollapsed: false,    // панель керування над відео згорнута до значка
+    panelPush: true,            // транскрипт зсуває відео, а не накриває
     speakRate: 0.95,
   };
 

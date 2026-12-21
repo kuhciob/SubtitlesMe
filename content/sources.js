@@ -95,7 +95,7 @@
       if (sig !== this.sig) {
         this.sig = sig;
         const arr = [];
-        for (let i = 0; i < n; i++) { const c = list[i]; arr.push({ start: c.startTime, end: c.endTime, text: SM.cleanText(c.text || '') }); }
+        for (let i = 0; i < n; i++) { const c = list[i]; const t = SM.cleanText(c.text || ''); if (!SM.isJunkCue(t)) arr.push({ start: c.startTime, end: c.endTime, text: t }); }
         this.cues = SM.normalizeCues(arr);
       }
     }
@@ -235,7 +235,7 @@
     scan() {
       const els = this.collect();
       for (const el of els) if (!el.hasAttribute('data-sm-hidden')) el.setAttribute('data-sm-hidden', '');
-      const text =els.map((el) => this.readText(el)).filter(Boolean).join('\n').trim();
+      const text = els.map((el) => this.readText(el)).filter((t) => t && !SM.isJunkCue(t)).join('\n').trim();
       if (text) this.lastActive = Date.now();
       if (text !== this.text) { this.text = text; try { this.onText(text); } catch (e) { console.warn('[SubtitlesMe]', e); } }
     }

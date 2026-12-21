@@ -194,6 +194,19 @@
         else cues = parseTtml(body);
       } else if (body.includes('-->')) cues = parseVttSrt(body);
     } catch (e) { cues = []; }
+    // Players also load thumbnail/preview VTT files whose cues are image links — not subtitles.
+    const total = cues.length;
+    cues = cues.filter((c) => !SM.isJunkCue(c.text));
+    if (total && cues.length < total * 0.5) return [];
     return SM.normalizeCues(cues);
+  };
+
+  // a "cue" that is just a link / image reference (thumbnail sprite tracks, e.g. static.voidboost.com/...jpg#xywh=...)
+  SM.isJunkCue = (t) => {
+    const s = String(t || '').trim();
+    if (!s) return true;
+    if (/#xywh=/i.test(s)) return true;
+    if (/\s/.test(s)) return false;
+    return /:\/\//.test(s) || /^www\./i.test(s) || /^[\w-]+(\.[\w-]+)+\/\S*$/.test(s) || /\.(jpe?g|png|webp|gif|bmp|svg)([?#]\S*)?$/i.test(s);
   };
 })();

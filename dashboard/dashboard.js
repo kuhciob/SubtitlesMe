@@ -462,6 +462,10 @@
       h('h2', {}, 'Мова та поведінка'),
       h('div', { class: 'card form' },
         h('label', {}, 'Розширення'), chk('enabled'),
+        h('label', {}, 'Сервіс перекладу'), sel('translateEngine', [['auto', 'Офлайн-переклад Chrome (якщо увімкнений), інакше Google'], ['google', 'Лише Google Translate']]),
+        h('div', { class: 'hint', id: 'engineCtl' }),
+        h('label', {}, 'Склеювати розірвані речення'), chk('mergeSentences'),
+        h('div', { class: 'hint' }, 'Перед переглядом розширення читає всі субтитри, склеює речення, розбиті на кілька реплік, перекладає їх цілими і розкладає переклад назад по репліках. Переклад іде наперед, з поточного місця.'),
         h('label', {}, 'Російські субтитри'), sel('ruMode', [['replace', 'Повністю замінити на українські'], ['english', 'Перекласти на англійську + український переклад знизу']]),
         h('div', { class: 'hint' }, 'У другому режимі російський текст перекладається на англійську (зверху, з інтерактивними словами), а знизу — український переклад.'),
         h('label', {}, 'Українські субтитри сайту замість перекладу'), chk('preferSiteSubs'),
@@ -610,6 +614,8 @@
     const scroll = window.scrollY;
     view.textContent = '';
     view.append(VIEWS[name]());
+    const ec = document.getElementById('engineCtl');
+    if (ec) SM.builtin.mountControl(ec, false);
     if (name === current) window.scrollTo(0, scroll);
   }
   function go(name, force) {

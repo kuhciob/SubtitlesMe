@@ -129,23 +129,95 @@ async function translateMany(texts, sl, tl, priority) {
   return { out, detected };
 }
 
+/* ======================= Chrome built-in (on-device) Translator ======================= */
+let bgSettings = {};
+chrome.storage.local.get('settings').then((r) => { bgSettings = r.settings || {}; });
+chrome.storage.onChanged.addListener((ch, area) => { if (area === 'local' && ch.settings) bgSettings = ch.settings.newValue || {}; });
+
+const BUILTIN_LANGS = new Set(['en', 'uk', 'ru', 'es', 'de', 'fr', 'it', 'pl', 'pt', 'nl', 'tr', 'cs', 'ja', 'ko', 'zh', 'ar', 'hi', 'sv', 'da', 'fi', 'no', 'ro', 'hu', 'bg', 'el', 'he', 'id', 'vi', 'th', 'hr', 'sk', 'sl', 'lt', 'lv', 'et', 'bn', 'kn', 'mr', 'ta', 'te']);
+const btState = new Map(); // "sl|tl" -> { state: 'ok' | 'blocked' | 'unavailable', at }
+let offscreenP = null;
+
+async function ensureOffscreen() {
+  const url = chrome.runtime.getURL('offscreen/offscreen.html');
+  const ctx = await chrome.runtime.getContexts({ contextTypes: ['OFFSCREEN_DOCUMENT'], documentUrls: [url] });
+  if (ctx.length) return;
+  if (!offscreenP) {
+    offscreenP = chrome.offscreen.createDocument({
+      url: 'offscreen/offscreen.html',
+      reasons: ['IFRAME_SCRIPTING'],
+      justification: 'Run Chrome built-in on-device Translator for subtitles (window-only API).',
+    }).finally(() => { offscreenP = null; });
+  }
+  await offscreenP;
+}
+
+function builtinWanted(sl, tl) {
+  if ((bgSettings.translateEngine || 'auto') !== 'auto') return false;
+  if (!BUILTIN_LANGS.has(sl) || !BUILTIN_LANGS.has(tl) || sl === tl) return false;
+  const st = btState.get(sl + '|' + tl);
+  if (st && st.state !== 'ok') {
+    const ttl = st.state === 'unavailable' ? 3600e3 : 120e3; // retry later (e.g. after the user enables the model)
+    if (Date.now() - st.at < ttl) return false;
+  }
+  return true;
+}
+
+async function builtinTranslate(texts, sl, tl, priority) {
+  const pair = sl + '|' + tl;
+  try { await ensureOffscreen(); } catch (e) { btState.set(pair, { state: 'unavailable', at: Date.now() }); return null; }
+  let r = null;
+  try {
+    r = await Promise.race([
+      chrome.runtime.sendMessage({ target: 'offscreen', type: 'bt-translate', texts, sl, tl, priority }),
+      new Promise((res) => setTimeout(() => res(null), 20000 + texts.length * 4000)),
+    ]);
+  } catch (e) { r = null; }
+  if (r && Array.isArray(r.out) && texts.length && r.out.every((x) => !x)) r = { error: 'all failed', name: 'NotSupportedError' };
+  if (!r || r.error || !Array.isArray(r.out)) {
+    btState.set(pair, { state: r && r.name === 'NotAllowedError' ? 'blocked' : 'unavailable', at: Date.now() });
+    return null;
+  }
+  btState.set(pair, { state: 'ok', at: Date.now() });
+  return r.out;
+}
+
 async function handleTranslate({ texts, sl, tl, priority }) {
   texts = (texts || []).map((t) => String(t || '').replace(/\s+/g, ' ').trim());
-  const keys = texts.map((t) => `${sl}|${tl}|${t}`);
+  const useBuiltin = builtinWanted(sl, tl);
+  const engineKey = (eng) => (t) => (eng === 'builtin' ? 'B|' : '') + `${sl}|${tl}|${t}`;
+  const keys = texts.map(engineKey(useBuiltin ? 'builtin' : 'google'));
   let cached = [];
   try { cached = await idbGetMany('tr', keys); } catch (e) { cached = []; }
-  const result = texts.map((t, i) => (!t ? { text: '' } : cached[i] != null ? { text: cached[i] } : null));
-  const missIdx = [];
-  const seen = new Map();
-  result.forEach((r, i) => { if (!r) { if (!seen.has(texts[i])) { seen.set(texts[i], missIdx.length); missIdx.push(i); } } });
-  if (missIdx.length) {
-    const { out, detected } = await translateMany(missIdx.map((i) => texts[i]), sl, tl, priority);
-    const puts = [];
-    missIdx.forEach((idx, k) => {
-      if (out[k]) { result[idx] = { text: out[k], detected }; puts.push([keys[idx], out[k]]); }
-    });
-    result.forEach((r, i) => { if (!r && seen.has(texts[i])) { const k = seen.get(texts[i]); if (out[k]) result[i] = { text: out[k], detected }; } });
-    idbPutMany('tr', puts).catch(() => {});
+  const engine0 = useBuiltin ? 'builtin' : 'google';
+  const result = texts.map((t, i) => (!t ? { text: '' } : cached[i] != null ? { text: cached[i], engine: engine0 } : null));
+  const uniq = [...new Set(texts.filter((t, i) => !result[i]))];
+  if (uniq.length) {
+    const got = new Map();
+    let detected = null;
+    if (useBuiltin) {
+      const out = await builtinTranslate(uniq, sl, tl, priority);
+      if (out) {
+        const puts = [];
+        uniq.forEach((t, k) => { if (out[k]) { got.set(t, { text: out[k], engine: 'builtin' }); puts.push([engineKey('builtin')(t), out[k]]); } });
+        idbPutMany('tr', puts).catch(() => {});
+      }
+    }
+    const rest = uniq.filter((t) => !got.has(t));
+    if (rest.length) {
+      // Google: first its own cache, then the network
+      let gc = [];
+      try { gc = await idbGetMany('tr', rest.map(engineKey('google'))); } catch (e) { gc = []; }
+      const net = rest.filter((t, k) => { if (gc[k] != null) { got.set(t, { text: gc[k], engine: 'google' }); return false; } return true; });
+      if (net.length) {
+        const tr = await translateMany(net, sl, tl, priority);
+        detected = tr.detected;
+        const puts = [];
+        net.forEach((t, k) => { if (tr.out[k]) { got.set(t, { text: tr.out[k], engine: 'google', detected }); puts.push([engineKey('google')(t), tr.out[k]]); } });
+        idbPutMany('tr', puts).catch(() => {});
+      }
+    }
+    result.forEach((r, i) => { if (!r && got.has(texts[i])) result[i] = got.get(texts[i]); });
   }
   return result;
 }
@@ -441,6 +513,12 @@ const handlers = {
   clearData,
   openDashboard: async ({ hash }) => { await chrome.tabs.create({ url: chrome.runtime.getURL('dashboard/dashboard.html' + (hash || '')) }); return true; },
   wordSaved: async () => { flashBadge('+1', '#22a06b'); return true; },
+  builtinReset: async () => {
+    btState.clear();
+    try { await chrome.runtime.sendMessage({ target: 'offscreen', type: 'bt-reset' }); } catch (e) { /* no offscreen yet */ }
+    return true;
+  },
+  builtinState: async () => Object.fromEntries(btState),
 };
 
 chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {

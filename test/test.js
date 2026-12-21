@@ -41,7 +41,16 @@
   const withUk = q.get('uk') === '1';
   const mode = q.get('mode') || 'track';
   const lang = q.get('lang') || 'en';
-  const lines = lang === 'ru' ? RU : EN;
+  // sentences split across several cues (to test sentence merging)
+  const SPLIT = [
+    [1, 3, "I've been thinking that"],
+    [3, 5, "maybe we should move"],
+    [5, 7.5, "to a bigger city."],
+    [8, 10, "What do you think?"],
+    [10.5, 12.5, "Well,"],
+    [12.5, 15, "I'm not sure yet."],
+  ];
+  const lines = q.get('split') === '1' ? SPLIT : lang === 'ru' ? RU : EN;
   document.querySelectorAll('[data-mode]').forEach((a) => {
     const u = new URL(location.href);
     u.searchParams.set('mode', a.dataset.mode);

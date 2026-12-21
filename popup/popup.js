@@ -6,6 +6,8 @@
   const data = await SM.loadAll();
   const S = data.settings;
 
+  SM.builtin.mountControl(document.getElementById('engineBox'), true);
+
   // stats
   const st = SM.computeStats(data);
   $('stWords').textContent = st.total;

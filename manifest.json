@@ -23,7 +23,7 @@
   "background": {
     "service_worker": "background.js"
   },
-  "permissions": ["storage", "unlimitedStorage", "contextMenus", "activeTab"],
+  "permissions": ["storage", "unlimitedStorage", "contextMenus", "activeTab", "offscreen"],
   "host_permissions": [
     "https://translate.googleapis.com/*",
     "https://api.dictionaryapi.dev/*"

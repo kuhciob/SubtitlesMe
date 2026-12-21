@@ -29,6 +29,8 @@
     toolbarCollapsed: false,    // панель керування над відео згорнута до значка
     panelPush: true,            // транскрипт зсуває відео, а не накриває
     panelWidth: 360,            // ширина транскрипту, px
+    translateEngine: 'auto',    // 'auto' — офлайн-переклад Chrome, якщо увімкнений, інакше Google; 'google'
+    mergeSentences: true,       // склеювати розірвані між репліками речення перед перекладом
     speakRate: 0.95,
   };
 
@@ -220,6 +222,53 @@
     return '';
   };
 
+  /* ---------- sentence grouping across cues ---------- */
+  // Subtitles often split one sentence over 2–4 cues; translating the pieces separately gives poor results.
+  SM.groupSentences = (cues) => {
+    const groups = [];
+    let g = [], chars = 0;
+    const ENDS = /[.!?…♪]["'»”’)\]]*\s*$/;
+    for (let i = 0; i < cues.length; i++) {
+      const c = cues[i], next = cues[i + 1];
+      g.push(i);
+      chars += c.text.length;
+      const brk = !next || ENDS.test(c.text) || next.start - c.end > 1.6 || g.length >= 4 || chars > 230 ||
+        /\n\s*[-–—]/.test(c.text) || /^\s*[-–—\[(♪]/.test(next.text) || /\n\s*[-–—]/.test(next.text);
+      if (brk) { groups.push(g); g = []; chars = 0; }
+    }
+    return groups;
+  };
+
+  // Split a translated sentence back into parts proportional to the source cue lengths,
+  // preferring cuts after punctuation.
+  SM.splitByLengths = (text, lens) => {
+    const n = lens.length;
+    if (n <= 1) return [text];
+    const words = String(text || '').split(/\s+/).filter(Boolean);
+    if (words.length < n) return [words.join(' '), ...Array(n - 1).fill('')];
+    const total = lens.reduce((a, b) => a + Math.max(1, b), 0);
+    const ends = [];
+    let pos = 0;
+    for (const w of words) { pos += (pos ? 1 : 0) + w.length; ends.push(pos); }
+    const totalChars = pos;
+    const bonus = Math.min(12, Math.max(3, totalChars * 0.12));
+    const parts = [];
+    let start = 0, acc = 0;
+    for (let k = 0; k < n - 1; k++) {
+      acc += Math.max(1, lens[k]);
+      const target = (acc / total) * totalChars;
+      let best = start, bestScore = Infinity;
+      for (let i = start; i <= words.length - n + k; i++) {
+        const score = Math.abs(ends[i] - target) - (/[,;:.!?…—–)]$/.test(words[i]) ? bonus : 0);
+        if (score < bestScore) { bestScore = score; best = i; }
+      }
+      parts.push(words.slice(start, best + 1).join(' '));
+      start = best + 1;
+    }
+    parts.push(words.slice(start).join(' '));
+    return parts;
+  };
+
   /* ---------- translation cache (content side) ---------- */
   SM.T = {
     mem: new Map(),
@@ -233,7 +282,7 @@
       const p = SM.send({ type: 'translate', texts: [SM.tkey(t)], sl, tl, priority: true }).then((r) => {
         this.inflight.delete(k);
         const v = Array.isArray(r) && r[0] ? r[0] : null;
-        if (v && v.text != null) { this.mem.set(k, v.text); if (v.detected) SM.T.lastDetected = v.detected; return v.text; }
+        if (v && v.text != null) { this.mem.set(k, v.text); if (v.detected) SM.T.lastDetected = v.detected; if (v.engine) SM.T.lastEngine = v.engine; return v.text; }
         SM.T.failures = (SM.T.failures || 0) + 1;
         return null;
       });
@@ -248,13 +297,34 @@
           const k = this.key(t, sl, tl);
           this.inflight.delete(k);
           const v = Array.isArray(r) ? r[i] : null;
-          if (v && v.text != null) this.mem.set(k, v.text);
+          if (v && v.text != null) { this.mem.set(k, v.text); if (v.engine) SM.T.lastEngine = v.engine; }
         });
       });
       miss.forEach((t, i) => {
         const k = this.key(t, sl, tl);
         this.inflight.set(k, p.then(() => this.mem.has(k) ? this.mem.get(k) : null));
       });
+      await p;
+    },
+    // groups: arrays of cue texts forming one sentence. Translates the joined sentence and
+    // stores a proportional piece for every cue, so lines read as parts of one translation.
+    async prefetchGroups(groups, sl, tl) {
+      const todo = groups.filter((g) => g.some((t) => !this.mem.has(this.key(t, sl, tl))));
+      if (!todo.length) return;
+      const joined = todo.map((g) => g.map(SM.tkey).join(' '));
+      const p = SM.send({ type: 'translate', texts: joined, sl, tl }).then((r) => {
+        todo.forEach((g, i) => {
+          const v = Array.isArray(r) ? r[i] : null;
+          if (!v || v.text == null) { g.forEach((t) => this.inflight.delete(this.key(t, sl, tl))); return; }
+          if (v.engine) SM.T.lastEngine = v.engine;
+          const parts = g.length > 1 ? SM.splitByLengths(v.text, g.map((t) => SM.tkey(t).length)) : [v.text];
+          g.forEach((t, j) => { const k = this.key(t, sl, tl); this.mem.set(k, parts[j] || ''); this.inflight.delete(k); });
+        });
+      });
+      for (const g of todo) for (const t of g) {
+        const k = this.key(t, sl, tl);
+        if (!this.mem.has(k) && !this.inflight.has(k)) this.inflight.set(k, p.then(() => (this.mem.has(k) ? this.mem.get(k) : null)));
+      }
       await p;
     },
   };

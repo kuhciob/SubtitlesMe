@@ -414,18 +414,25 @@
       const pairs = [plan.top, plan.bottom].filter((p) => p && p !== 'orig');
       if (!pairs.length) return;
       const cues = this.cues;
-      const start = Math.max(0, SM.cueIndexAt(cues, this.v.currentTime));
-      const order = cues.slice(start).concat(cues.slice(0, start)).map((c) => c.text);
-      for (let i = 0; i < order.length; i += 40) {
-        const chunk = order.slice(i, i + 40);
+      // look at the whole track up front: glue sentences split across cues, then translate
+      // ahead of playback, starting from the current position
+      const groups = SM.settings.mergeSentences ? SM.groupSentences(cues) : cues.map((c, i) => [i]);
+      const cur = Math.max(0, SM.cueIndexAt(cues, this.v.currentTime));
+      let gi = groups.findIndex((g) => g[g.length - 1] >= cur);
+      if (gi < 0) gi = 0;
+      const order = groups.slice(gi).concat(groups.slice(0, gi)).map((g) => g.map((i) => cues[i].text));
+      const STEP = 25;
+      for (let i = 0; i < order.length; i += STEP) {
+        const chunk = order.slice(i, i + STEP);
         for (const p of pairs) {
           if (this.refs[p.tl]) continue; // the site provides this language
-          await SM.T.prefetch(chunk, p.sl, p.tl);
+          await SM.T.prefetchGroups(chunk, p.sl, p.tl);
           if (gen !== this.preGen) return;
         }
         if (this.view && (this.view.top == null || this.view.bottom == null)) this.redraw();
         if (this.ov) this.ov.refreshPanel();
-        await new Promise((r) => setTimeout(r, 150));
+        if (i === 0) this.syncToolbar();
+        await new Promise((r) => setTimeout(r, 120));
       }
     }
 
@@ -511,7 +518,7 @@
         autoPause: autoPause != null ? autoPause : SM.settings.autoPause,
         transDisplay: SM.settings.transDisplay,
         speed: this.v.playbackRate,
-        info: lang + ' · ' + src + (this.refs && this.refs.uk ? ' · UA з сайту' : ''),
+        info: lang + ' · ' + src + (this.refs && this.refs.uk ? ' · UA з сайту' : SM.T.lastEngine === 'builtin' ? ' · офлайн' : ''),
       });
     }
 
@@ -651,8 +658,9 @@
 
   let prevSettings = { ...SM.settings };
   SM.settingsListeners.add((S) => {
-    const relang = S.ruMode !== prevSettings.ruMode || S.ukMode !== prevSettings.ukMode || S.targetLang !== prevSettings.targetLang || S.preferSiteSubs !== prevSettings.preferSiteSubs;
+    const relang = S.mergeSentences !== prevSettings.mergeSentences || S.translateEngine !== prevSettings.translateEngine || S.ruMode !== prevSettings.ruMode || S.ukMode !== prevSettings.ukMode || S.targetLang !== prevSettings.targetLang || S.preferSiteSubs !== prevSettings.preferSiteSubs;
     if (!S.preferSiteSubs && prevSettings.preferSiteSubs) sessions.forEach((x) => x.releaseRefs());
+    if (S.mergeSentences !== prevSettings.mergeSentences || S.translateEngine !== prevSettings.translateEngine) SM.T.mem.clear();
     prevSettings = { ...S };
     for (const s of sessions.values()) {
       if (s.ov) { s.ov.applySettings(); s.syncToolbar(); }

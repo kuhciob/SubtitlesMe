@@ -124,7 +124,7 @@
     { host: /(^|\.)ted\.com$/, sel: '[class*="Subtitles"], [class*="subtitles"]' },
   ];
   const GENERIC = [
-    '.vjs-text-track-display', '.jw-captions', '.jw-text-track-container', '.plyr__captions', '.shaka-text-container',
+    '.vjs-text-track-display', '.vjs-subs-cards', '.jw-captions', '.jw-text-track-container', '.plyr__captions', '.shaka-text-container',
     '.bmpui-ui-subtitle-overlay', '.fp-captions', '.mejs__captions-layer', '.mejs-captions-layer', '.playkit-subtitles',
     '.dplayer-subtitle', '.art-subtitle', '.xgplayer-subtitles', '.vds-captions', 'media-captions', '.media-captions',
     '.clappr-subtitle', '.vjs-captions', '.theoplayer-texttracks', '.rmp-captions', '.kaltura-captions',

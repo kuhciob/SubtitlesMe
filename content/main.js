@@ -210,6 +210,7 @@
       if (!this.ov) this.ov = new SM.Overlay(this.v, this.handlers());
       SM.loadSaved();
       updateHideNative();
+      setTimeout(updateHideNative, 0); // the session may not be registered yet when the first poll activates it
       this.syncToolbar();
       this.ov.render(null);
       this.loop();
@@ -247,7 +248,12 @@
         this.idx = i;
         const c = i >= 0 ? this.cues[i] : null;
         this.display(c ? { text: c.text, start: c.start, end: c.end, idx: i } : null);
-        if (c && this.mode === 'net' && !SM.isYouTube && S.hideNative) this.dom.hideMatching(c.text);
+        if (c && (this.mode === 'net' || this.mode === 'tt') && !SM.isYouTube && S.hideNative) {
+          // players that draw cues as their own DOM (not ::cue) would show the line twice
+          this.dom.hideMatching(c.text);
+          clearTimeout(this._hmT);
+          this._hmT = setTimeout(() => { if (this.idx === i) this.dom.hideMatching(c.text); }, 200);
+        }
         this.ov.setPanelActive(i);
       }
     }

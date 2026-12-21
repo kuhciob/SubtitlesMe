@@ -97,6 +97,17 @@
       uk.mode = 'disabled';
     }
     tr.mode = 'showing';
+    if (q.get('cards')) {
+      // video.js "SubtitleCards"-like: the player draws active cues as its own DOM, whatever the track mode
+      const box = document.createElement('div');
+      box.className = q.get('cards') === '1' ? 'vjs-subs-cards' : q.get('cards');
+      box.style.cssText = 'position:absolute;left:0;right:0;bottom:20%;text-align:center;color:#ff8;font-size:24px;pointer-events:none';
+      document.getElementById('player').appendChild(box);
+      tr.addEventListener('cuechange', () => {
+        box.textContent = '';
+        for (const c of tr.activeCues || []) { const d = document.createElement('div'); d.className = 'card'; const l = document.createElement('div'); l.textContent = c.text; d.appendChild(l); box.appendChild(d); }
+      });
+    }
   } else if (mode === 'dom') {
     // custom player that renders its own caption element
     const box = document.createElement('div');

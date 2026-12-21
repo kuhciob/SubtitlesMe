@@ -73,8 +73,29 @@
     score() {
       const v = this.v, a = this.area();
       if (a < 200 * 110) return 0;
-      const k = !v.paused ? 3 : v.currentTime > 0 ? 2 : v.readyState >= 2 ? 0.3 : 0.05;
+      let k = !v.paused ? 3 : v.currentTime > 0 ? 2 : v.readyState >= 2 ? 0.3 : 0.05;
+      k *= this.kindFactor();
       return a * k + Math.min(v.currentTime, 1e5) * 1e-3;
+    }
+
+    // ads (VAST/VPAID, looping promos) and invisible copies must not take over the main video
+    kindFactor() {
+      const v = this.v, now = performance.now();
+      if (this._kfT && now - this._kfT < 1500) return this._kf;
+      let f = 1;
+      const AD = /(^|[\s_-])(vast|vpaid|ima|ads?|advert\w*|preroll|midroll|postroll|promo|commercial)([\s_-]|$)|vast|vpaid/i;
+      let el = v;
+      for (let i = 0; i < 4 && el && el !== document.body; i++, el = el.parentElement) {
+        const cs = getComputedStyle(el);
+        if (cs.display === 'none' || cs.visibility === 'hidden' || +cs.opacity < 0.05) { f = 0.01; break; }
+        if (AD.test((typeof el.className === 'string' ? el.className : '') + ' ' + (el.id || ''))) f = Math.min(f, 0.02);
+      }
+      if (f && v.loop) f *= 0.05;
+      const d = v.duration;
+      if (f && Number.isFinite(d) && d > 0) f *= d < 120 ? 0.3 : d >= 600 ? 1.5 : 1;
+      else if (f && d === Infinity) f *= 1.5;
+      this._kf = f; this._kfT = now;
+      return f;
     }
     // the active one keeps its role unless clearly beaten (no flip-flop, never two at once)
     effScore() { const sc = this.score(); return this.mode ? sc * 1.5 : sc; }

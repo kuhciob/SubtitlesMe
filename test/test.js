@@ -103,6 +103,17 @@
     tw.style.cssText = 'position:absolute;inset:0;width:100%;height:100%;pointer-events:none;opacity:.01';
     document.getElementById('player').style.position = 'relative';
     document.getElementById('player').appendChild(tw);
+    if (q.get('twin') === 'ad') {
+      // looping VAST ad video, playing, visible, same size (stays full width when the main one is squeezed)
+      tw.className = 'v-player__video v-player__video-vast';
+      tw.loop = true;
+      tw.style.opacity = '1'; tw.style.zIndex = '0';
+      const cv = document.createElement('canvas'); cv.width = 64; cv.height = 36;
+      const g = cv.getContext('2d'); let n = 0;
+      setInterval(() => { g.fillStyle = n++ % 2 ? '#422' : '#224'; g.fillRect(0, 0, 64, 36); }, 500);
+      tw.srcObject = cv.captureStream(2);
+      tw.play().catch(() => {});
+    }
     if (q.get('twin') === 'live') {
       // loaded but paused (preview / next episode): readyState >= 2, currentTime 0
       const cv = document.createElement('canvas'); cv.width = 64; cv.height = 36;

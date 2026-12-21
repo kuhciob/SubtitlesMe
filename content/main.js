@@ -260,11 +260,8 @@
 
     /* ---------- DOM mode ---------- */
     onDomText(text) {
-      const net = SM.net.active();
-      if (text && net) {
-        const i = SM.cueAt(net.cues, this.v.currentTime);
-        const j = SM.cueIndexAt(net.cues, this.v.currentTime);
-        const ok = (i >= 0 && SM.similar(net.cues[i].text, text)) || (j >= 0 && SM.similar(net.cues[j].text, text));
+      if (text && SM.net.active()) {
+        const ok = !!SM.net.pickByText(text, this.v.currentTime);
         this.netAgree = Math.max(-5, Math.min(5, this.netAgree + (ok ? 1 : -1)));
       }
       if (this.mode !== 'dom') return;

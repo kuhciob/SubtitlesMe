@@ -40,6 +40,15 @@
         tr = { key, url, v, cues: [], seen: new Set(), script: null, ytLang, tlang, hint, passive: true };
         this.tracks.set(key, tr);
       }
+      // same URL pattern but another whole file (next episode, other release): replace, don't merge.
+      // HLS subtitle segments cover new time ranges, so they keep being merged.
+      if (tr.cues.length && url !== tr.url && cues.length >= 8) {
+        const lo = cues[0].start, hi = cues[cues.length - 1].end;
+        const inRange = tr.cues.filter((c) => c.start >= lo && c.start <= hi).length;
+        const same = cues.filter((c) => tr.seen.has(c.start.toFixed(2) + '|' + c.text)).length;
+        if (inRange >= 8 && same / cues.length < 0.3) { tr.cues = []; tr.seen = new Set(); }
+      }
+      tr.url = url;
       let added = 0;
       for (const c of cues) {
         const id = c.start.toFixed(2) + '|' + c.text;
@@ -56,6 +65,21 @@
       }
       if (!passive || !this.activeKey) { this.activeKey = key; tr.passive = false; }
       this.version++;
+    }
+
+    // the player preloads several languages: follow the file whose text the player is showing now
+    pickByText(text, t) {
+      const cur = this.active();
+      const hit = (tr) => {
+        const i = SM.cueAt(tr.cues, t), j = SM.cueIndexAt(tr.cues, t);
+        return (i >= 0 && SM.similar(tr.cues[i].text, text)) || (j >= 0 && SM.similar(tr.cues[j].text, text));
+      };
+      if (cur && hit(cur)) return cur;
+      for (const tr of this.tracks.values()) {
+        if (tr === cur || !tr.cues.length || (SM.isYouTube && tr.tlang)) continue;
+        if (hit(tr)) { this.activeKey = tr.key; tr.passive = false; this.version++; return tr; }
+      }
+      return null;
     }
 
     active() {
@@ -85,6 +109,7 @@
         if ((t.kind === 'subtitles' || t.kind === 'captions') && t.mode === 'showing') { showing = t; break; }
       }
       if (showing && showing !== this.track) { this.release(false); this.track = showing; }
+      if (this.track && ![...tracks].includes(this.track)) { this.track = null; this.cues = []; this.sig = ''; } // removed by the player
       if (this.track && this.track.mode === 'disabled') { this.track = null; this.cues = []; this.sig = ''; }
       if (!this.track) return;
       if (hideNative && this.track.mode === 'showing') this.track.mode = 'hidden';

@@ -96,6 +96,30 @@
     document.getElementById('player').style.position = 'relative';
     document.getElementById('player').appendChild(fb);
   }
+  if (q.get('ctl')) {
+    // player controls. ctl=box: inside a .video-js box forced to 100% width in "fullscreen" (video.js);
+    // ctl=flat: siblings of the video, laid out against the fullscreen element itself
+    const pl = document.getElementById('player');
+    let into = pl;
+    if (q.get('ctl') === 'box') {
+      into = document.createElement('div');
+      into.className = 'video-js vjs-fullscreen';
+      const st = document.createElement('style');
+      st.textContent = '.video-js{position:relative;width:100%;height:100%}.video-js.vjs-fullscreen:not(.vjs-ios-native-fs){width:100%!important;height:100%!important}';
+      document.head.appendChild(st);
+      pl.appendChild(into); into.appendChild(video);
+    }
+    video.controls = false;
+    const add = (id, css, text, to) => { const d = document.createElement('div'); d.id = id; d.style.cssText = css; d.textContent = text || ''; (to || into).appendChild(d); return d; };
+    const bar = add('c-bar', 'position:absolute;left:0;right:0;bottom:0;height:44px;padding:0 10px;background:rgba(0,0,0,.7);display:flex;align-items:center;gap:10px;color:#fff');
+    add('c-play', 'flex:none', '\u25b6', bar);
+    add('c-seek', 'flex:1;height:6px;background:#e33', '', bar);
+    add('c-res', 'flex:none', '1080p', bar);
+    add('c-fs', 'flex:none', '\u26f6', bar);
+    add('c-icon', 'position:absolute;right:12px;top:12px;color:#fff;background:#555;padding:6px', '\u2699', pl);
+    const menu = add('c-menu', 'position:absolute;right:12px;bottom:50px;width:150px;height:120px;background:#333;color:#fff;display:none', '1080p / 720p', pl);
+    window.__menu = (on) => { menu.style.display = on ? 'block' : 'none'; };
+  }
   if (q.get('twin')) {
     // a second same-size <video> without media (preview / ad slot), like some players keep
     const tw = document.createElement('video');

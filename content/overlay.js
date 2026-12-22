@@ -191,6 +191,8 @@
         this.frame.style.setProperty('--ext', ext + 'px');
       }
       s.left = r.left + 'px'; s.top = r.top + 'px'; s.width = (r.width + (this.squeeze && !this.docked ? ext : 0)) + 'px'; s.height = r.height + 'px';
+      // menus and controls appear later: keep them out from under the transcript
+      if (this.squeeze && !this.docked && performance.now() - (this._fitT || 0) > 350) this.fitControls();
       const scale = Math.max(0.6, Math.min(1.7, r.height / 640));
       const fsz = Math.round(SM.settings.fontSize * scale);
       if (fsz !== this._fs) { this._fs = fsz; this.frame.style.setProperty('--fs', fsz + 'px'); }
@@ -571,10 +573,11 @@
     // the outermost element that is "the player": same width as the video (controls may add height)
     findPlayerBox() {
       const vr = this.video.getBoundingClientRect();
+      const fs = document.fullscreenElement || document.webkitFullscreenElement;
       let el = this.video, best = null;
       for (let i = 0; i < 10 && el.parentElement; i++) {
         el = el.parentElement;
-        if (el === document.body || el === document.documentElement) break;
+        if (el === document.body || el === document.documentElement || el === fs) break; // the browser forces the fullscreen element to 100%
         const r = el.getBoundingClientRect();
         if (r.width > vr.width + 6 || r.height > vr.height * 1.4 + 90) break;
         if (r.width >= vr.width - 6) best = el;
@@ -584,6 +587,7 @@
 
     // make room for the transcript: shrink the whole player, or at least the video
     setSqueeze(px) {
+      this.clearFit();
       if (this.sqBox) { this.sqBox.removeAttribute('data-sm-squeeze-box'); this.sqBox.style.removeProperty('--sm-w'); this.sqBox = null; }
       this.video.removeAttribute('data-sm-squeeze');
       this.video.style.removeProperty('--sm-pw');
@@ -612,9 +616,64 @@
           else { this.video.removeAttribute('data-sm-squeeze'); this.video.style.removeProperty('--sm-pw'); }
         }
         // 3) otherwise the panel is drawn over the player
+        if (this.squeeze && !this.docked) {
+          // with a shrunk container the player re-lays out its controls itself: give it a moment first
+          if (this.sqBox) { this._fitT = performance.now(); setTimeout(() => this.fitControls(), 280); }
+          else { this.fitControls(); window.dispatchEvent(new Event('resize')); }
+        }
       }
       this.position();
     }
+
+    // controls, seek bar, icons and menus that still reach under the transcript (they are laid out against
+    // the fullscreen element or the frame, not the shrunk box): narrow the wide ones, shift the small ones
+    fitControls() {
+      if (!this.panel || this.docked || !this.squeeze || /(^|\.)youtube(-nocookie)?\.com$/.test(location.hostname)) return;
+      this._fitT = performance.now();
+      const fs = document.fullscreenElement || document.webkitFullscreenElement;
+      const root = fs && fs !== this.video ? fs : document.body;
+      const vr = this.video.getBoundingClientRect();
+      const limit = (this.sqBox && this.sqBox.isConnected ? this.sqBox.getBoundingClientRect() : vr).right;
+      const edge = limit + this.pw;
+      const marks = this.fitMarks || (this.fitMarks = new Map());
+      for (const [n, m] of marks) {
+        // moved elsewhere by the player (tooltips, menus) or removed: the shift is no longer needed
+        if (!n.isConnected || (m.shift && n.getBoundingClientRect().width && n.getBoundingClientRect().right + m.shift <= limit + 1)) this.unfit(n);
+      }
+      let budget = 1500;
+      const walk = (parent, depth) => {
+        for (const n of parent.children) {
+          if (--budget < 0) return;
+          if (n === this.host || n === this.dockHost || n === this.video || !(n instanceof HTMLElement) || /^(SCRIPT|STYLE|LINK)$/.test(n.tagName)) continue;
+          const cs = getComputedStyle(n);
+          if (cs.display === 'none') continue;
+          const r = n.getBoundingClientRect();
+          const holdsVideo = n.contains(this.video);
+          const covers = r.width > 0 && r.height > 0 && r.right > limit + 1 && r.left < edge && r.bottom > vr.top && r.top < vr.bottom;
+          if (covers && !holdsVideo && !marks.has(n)) {
+            if (r.left < limit - 60 && r.width > this.pw * 0.8) {
+              let w = limit - r.left;
+              if (cs.boxSizing !== 'border-box') for (const k of ['paddingLeft', 'paddingRight', 'borderLeftWidth', 'borderRightWidth']) w -= parseFloat(cs[k]) || 0;
+              n.style.setProperty('--sm-fit', Math.max(40, Math.floor(w)) + 'px');
+              n.setAttribute('data-sm-fit', 'w');
+              marks.set(n, {});
+              if (n.getBoundingClientRect().right > limit + 2) this.unfit(n);
+            } else if (cs.position === 'absolute' || cs.position === 'fixed') {
+              const shift = Math.min(this.pw, Math.max(0, r.left - vr.left));
+              n.style.setProperty('--sm-fit', -shift + 'px');
+              n.setAttribute('data-sm-fit', 's');
+              marks.set(n, { shift });
+              continue;
+            }
+          }
+          // what sticks out of a clipping box that fits is not visible (sliders, carousels)
+          if (depth < 9 && (holdsVideo || covers || cs.overflowX === 'visible')) walk(n, depth + 1);
+        }
+      };
+      walk(root, 0);
+    }
+    unfit(n) { n.removeAttribute('data-sm-fit'); n.style.removeProperty('--sm-fit'); this.fitMarks.delete(n); }
+    clearFit() { if (this.fitMarks) for (const n of [...this.fitMarks.keys()]) this.unfit(n); }
 
     bindResize(handle) {
       handle.addEventListener('pointerdown', (e) => {
@@ -649,7 +708,7 @@
     if (squeezeStyle && squeezeStyle.isConnected) return;
     squeezeStyle = document.createElement('style');
     squeezeStyle.id = 'subtitlesme-squeeze';
-    squeezeStyle.textContent = '[data-sm-squeeze-box]{width:var(--sm-w) !important;max-width:var(--sm-w) !important;min-width:0 !important;flex:0 0 auto !important;margin-right:0 !important;transition:none !important}\nvideo[data-sm-squeeze]{width:calc(100% - var(--sm-pw)) !important;max-width:calc(100% - var(--sm-pw)) !important;left:0 !important;right:auto !important;margin-left:0 !important;object-fit:contain !important;transition:none !important}\nhtml[data-sm-dock]{margin-right:var(--sm-dock) !important;width:auto !important;overflow-x:hidden !important}\n[data-sm-dock-fixed]{width:var(--sm-fw) !important;max-width:var(--sm-fw) !important;right:auto !important;transition:none !important}';
+    squeezeStyle.textContent = '[data-sm-squeeze-box][data-sm-squeeze-box][data-sm-squeeze-box][data-sm-squeeze-box]{width:var(--sm-w) !important;max-width:var(--sm-w) !important;min-width:0 !important;flex:0 0 auto !important;margin-right:0 !important;transition:none !important}\nvideo[data-sm-squeeze]{width:calc(100% - var(--sm-pw)) !important;max-width:calc(100% - var(--sm-pw)) !important;left:0 !important;right:auto !important;margin-left:0 !important;object-fit:contain !important;transition:none !important}\nhtml[data-sm-dock]{margin-right:var(--sm-dock) !important;width:auto !important;overflow-x:hidden !important}\n[data-sm-dock-fixed]{width:var(--sm-fw) !important;max-width:var(--sm-fw) !important;right:auto !important;transition:none !important}\n[data-sm-fit="w"][data-sm-fit][data-sm-fit][data-sm-fit]{width:var(--sm-fit) !important;max-width:var(--sm-fit) !important;min-width:0 !important;transition:none !important}\n[data-sm-fit="s"][data-sm-fit][data-sm-fit][data-sm-fit]{translate:var(--sm-fit) 0 !important}';
     (document.head || document.documentElement).appendChild(squeezeStyle);
   };
 

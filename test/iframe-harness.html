@@ -6,5 +6,6 @@
 <script src="../content/inject.js"></script><script src="../content/util.js"></script><script src="../content/parsers.js"></script>
 <script src="../content/sources.js"></script><script src="../content/overlay.js"></script><script src="../content/main.js"></script>
 </head>
-<body><iframe id="pf" allowfullscreen allow="fullscreen" src="harness.html?mode=dom&lang=en&twin=live&fsbtn=1"></iframe></body>
+<body><iframe id="pf" allowfullscreen allow="fullscreen" ></iframe>
+<script>document.getElementById("pf").src = "harness.html" + (location.search || "?mode=dom&lang=en&twin=live&fsbtn=1");</script></body>
 </html>

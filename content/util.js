@@ -211,6 +211,26 @@
     return out.length ? out.join(' ').replace(/\s*\n\s*/g, ' ') : null;
   };
 
+  // the same for a whole track at once: every second-language cue lands at least on the line it overlaps most,
+  // so nothing is lost when the two tracks split phrases differently
+  SM.alignTrack = (cues, ref) => {
+    const parts = cues.map(() => []);
+    for (const r of ref) {
+      let i = Math.max(0, SM.cueIndexAt(cues, r.start) - 1);
+      let best = -1, bo = 0.12;
+      const hits = [];
+      for (; i < cues.length && cues[i].start < r.end; i++) {
+        const c = cues[i], ov = Math.min(r.end, c.end) - Math.max(r.start, c.start);
+        if (ov <= 0) continue;
+        if (ov > bo) { bo = ov; best = i; }
+        if (ov >= 0.45 * Math.min(Math.max(0.1, r.end - r.start), Math.max(0.1, c.end - c.start)) || ov >= 0.8) hits.push(i);
+      }
+      if (!hits.length && best >= 0) hits.push(best);
+      for (const h of hits) parts[h].push(r.text);
+    }
+    return parts.map((p) => (p.length ? p.join(' ').replace(/\s*\n\s*/g, ' ') : null));
+  };
+
   // language of a <video> text track: 'uk' | 'en' | 'ru' | other code | ''
   SM.trackLangOf = (t) => {
     const l = String(t.language || '').toLowerCase().split(/[-_]/)[0];

@@ -8,13 +8,23 @@
   window.addEventListener('message', (e) => {
     if (e.source !== window) return;
     const d = e.data;
+    if (d && d.__subtitlesme_info__ === 1) { onPageInfo(d); return; }
     if (!d || d.__subtitlesme_capture__ !== 1 || typeof d.text !== 'string') return;
-    try { SM.net.addCapture(d.url, d.text); } catch (err) { console.warn('[SubtitlesMe] capture parse failed', err); }
+    try { SM.net.addCapture(d.url, d.text, !!d.lang, d.lang); } catch (err) { console.warn('[SubtitlesMe] capture parse failed', err); }
   });
+
+  // what the page-world hook found out about the site's own tracks
+  const site = { yt: '', ytTracks: [], nfUk: '', nfPath: '', nfBusy: 0 };
+  function onPageInfo(d) {
+    if (d.yt && Array.isArray(d.tracks)) { site.yt = String(d.yt); site.ytTracks = d.tracks; }
+    if (d.nfUk) { site.nfUk = String(d.nfUk); site.nfPath = d.path; }
+    if (d.nfBusy != null) site.nfBusy = d.nfBusy ? performance.now() + 12000 : performance.now() + 700;
+  }
 
   const sessions = new Map();
   let sessionSeq = 0;
   SM.__sessions = sessions; // for debugging
+  const alignCache = new WeakMap();
   const SPEEDS = [1, 0.9, 0.75, 0.6, 1.25];
 
   class Session {
@@ -136,7 +146,7 @@
         if (this.tt.cues.length) mode = 'tt';
         else if (SM.isYouTube) {
           if (ytCaptionsOn(this.v)) mode = net && this.isPrimary() ? 'net' : (this.isPrimary() && this.dom.recent(this.mode === 'dom' ? 600000 : 8000) ? 'dom' : null);
-        } else if (net && this.isPrimary() && (this.netAgree >= 2 || (S.useCaptured && !this.dom.recent(8000)))) mode = 'net';
+        } else if (net && this.isPrimary() && (this.netAgree >= 2 || (S.useCaptured && !SM.isNetflix && !this.dom.recent(8000)))) mode = 'net';
         else if (this.isPrimary() && this.dom.recent(this.mode === 'dom' ? 600000 : 8000)) mode = 'dom';
       }
       this.setMode(mode, net);
@@ -196,13 +206,16 @@
         }
         // 2) other subtitle files the player (or we) downloaded
         const vid = SM.isYouTube ? SM.ytVideoId() : '';
-        for (const tr of SM.net.tracks.values()) {
-          if ((net && tr === net) || !tr.refLang || refs[tr.refLang] || !tr.cues.length) continue;
+        // the file does not match what is on screen (e.g. ads shift the timeline): its times cannot be trusted
+        const shifted = SM.isNetflix && this.netAgree <= -3;
+        for (const tr of shifted ? [] : SM.net.tracks.values()) {
+          if ((this.mode === 'net' && tr === net) || !tr.refLang || refs[tr.refLang] || !tr.cues.length) continue;
           if (vid && tr.v && tr.v !== vid) continue;
           refs[tr.refLang] = { cues: tr.cues, src: 'net' };
         }
         // 3) YouTube: ask for the human-made Ukrainian/English track of this video
         if (SM.isYouTube && this.mode === 'net' && net) this.probeYouTube(net, refs);
+        if (SM.isNetflix && !refs.uk && this.trackLang !== 'uk') this.probeNetflix();
       }
       const sig = Object.keys(refs).map((k) => k + refs[k].cues.length).join(',');
       this.refs = refs;
@@ -215,22 +228,68 @@
     }
 
     probeYouTube(net, refs) {
+      // the player's own list of tracks gives the exact address (named tracks, "uk-UA" etc.)
+      const listed = site.yt === net.v;
+      if (!listed) {
+        const c = this.ytAsk && this.ytAsk.v === net.v ? this.ytAsk : (this.ytAsk = { v: net.v, n: 0 });
+        if (c.n++ < 8) { window.postMessage({ __subtitlesme_cmd__: 'ytTracks', v: net.v }, '*'); return; }
+      }
       for (const lang of ['uk', 'en']) {
         if (refs[lang] || (net.ytLang === lang && !net.tlang)) continue;
-        const k = net.v + '|' + lang;
+        const k = net.v + '|' + lang + '|' + (listed ? 'list' : 'guess');
         if (this.probed.has(k)) continue;
-        this.probed.add(k);
         let u;
         try {
-          u = new URL(net.url, location.href);
-          u.searchParams.set('lang', lang);
-          ['tlang', 'kind', 'name'].forEach((p) => u.searchParams.delete(p));
+          const cur = new URL(net.url, location.href);
+          if (listed) {
+            const t = site.ytTracks.find((x) => x.kind !== 'asr' && x.lang.toLowerCase().split('-')[0] === lang);
+            if (!t) { this.probed.add(k); continue; } // the video has no such track
+            u = new URL(t.url);
+            if (u.origin !== location.origin && !/(^|\.)youtube(-nocookie)?\.com$/.test(u.hostname)) continue;
+            // playback token, format etc. the player adds to its own requests
+            for (const [p, val] of cur.searchParams) if (!u.searchParams.has(p) && !/^(lang|tlang|kind|name)$/.test(p)) u.searchParams.set(p, val);
+          } else {
+            u = cur;
+            u.searchParams.set('lang', lang);
+            ['tlang', 'kind', 'name'].forEach((p) => u.searchParams.delete(p));
+          }
         } catch (e) { continue; }
+        this.probed.add(k);
+        const tries = (this.ytTries = this.ytTries || new Map());
+        const n = (tries.get(k) || 0) + 1;
+        tries.set(k, n);
         fetch(u.toString(), { credentials: 'include' })
           .then((r) => (r.ok ? r.text() : ''))
-          .then((t) => { if (t && t.length > 40) SM.net.addCapture(u.toString(), t, true); })
-          .catch(() => {});
+          .catch(() => '')
+          .then((t) => {
+            if (t && t.length > 40) SM.net.addCapture(u.toString(), t, true, lang);
+            else if (listed && n < 3) setTimeout(() => this.probed.delete(k), 4000 * n);
+          });
       }
+    }
+
+    probeNetflix() {
+      const now = performance.now(), page = SM.pageKey();
+      if (!this.nf || this.nf.page !== page) this.nf = { page, n: 0, t: 0 };
+      const st = this.nf;
+      if (st.n >= 10 || now - st.t < 3000 || this.v.paused || (site.nfPath === page && site.nfUk === 'none' && st.n >= 3)) return;
+      st.t = now;
+      // the first tries only look at what the player already knows
+      window.postMessage({ __subtitlesme_cmd__: 'nfTracks', allowSwitch: ++st.n > 2 }, '*');
+    }
+
+    // toolbar button: the site's Ukrainian subtitles <-> translation
+    toggleSiteSubs() {
+      const on = !!SM.settings.preferSiteSubs;
+      if (on && !(this.refs && this.refs.uk)) {
+        const page = SM.pageKey();
+        const none = (SM.isNetflix && site.nfPath === page && site.nfUk === 'none') || (SM.isYouTube && site.yt === SM.ytVideoId() && !site.ytTracks.some((t) => /^uk\b/i.test(t.lang) && t.kind !== 'asr'));
+        const fail = SM.isNetflix && site.nfPath === page && site.nfUk === 'fail';
+        this.ov.toast(none ? 'Це відео не має українських субтитрів — показую переклад' : fail ? 'Українські субтитри є, але завантажити їх не вдалося' : 'Українських субтитрів поки не знайдено — показую переклад');
+        return;
+      }
+      SM.saveSettings({ preferSiteSubs: !on });
+      this.ov.toast(on ? 'Українська: переклад' : 'Українська: субтитри сайту, якщо вони є');
     }
 
     releaseRefs() {
@@ -244,6 +303,17 @@
     siteText(tl, item) {
       const r = this.refs[tl];
       if (!r || item.start == null) return null;
+      if (this.cues) {
+        const i = SM.cueIndexAt(this.cues, item.start);
+        if (i >= 0 && this.cues[i].start === item.start) {
+          if (r.alignFor !== this.cues) { // refs are rebuilt on every poll: keep the result with the cue arrays
+            let m = alignCache.get(r.cues);
+            if (!m || m.cues !== this.cues || m.n !== this.cues.length) { m = { cues: this.cues, n: this.cues.length, out: SM.alignTrack(this.cues, r.cues) }; alignCache.set(r.cues, m); }
+            r.align = m.out; r.alignFor = this.cues;
+          }
+          return r.align[i] || null;
+        }
+      }
       const end = item.end != null ? item.end : item.start + 1.5;
       return SM.alignText(r.cues, item.start - (item.end != null ? 0 : 0.3), end);
     }
@@ -302,6 +372,7 @@
 
     /* ---------- DOM mode ---------- */
     onDomText(text) {
+      if (SM.isNetflix && performance.now() < site.nfBusy) return; // the track is switched for a moment to load it
       if (text) text = SM.dedupeLines(text);
       if (text && SM.net.active()) {
         const ok = !!SM.net.pickByText(text, this.v.currentTime);
@@ -447,6 +518,8 @@
         this.ov.render({
           top, topPending: !!plan.top && top == null, topInteractive: plan.topInteractive,
           bottom, bottomPending: !!plan.bottom && bottom == null, bottomMain: plan.bottomMain,
+          // a gap in the site's Ukrainian track filled by translation
+          bottomMt: !!(bottom && plan.bottom && plan.bottom !== 'orig' && this.refs[plan.bottom.tl] && !site[plan.bottom.tl]),
         });
       };
       draw();
@@ -486,13 +559,15 @@
       const cur = Math.max(0, SM.cueIndexAt(cues, this.v.currentTime));
       let gi = groups.findIndex((g) => g[g.length - 1] >= cur);
       if (gi < 0) gi = 0;
-      const order = groups.slice(gi).concat(groups.slice(0, gi)).map((g) => g.map((i) => cues[i].text));
+      const order = groups.slice(gi).concat(groups.slice(0, gi));
       const STEP = 25;
       for (let i = 0; i < order.length; i += STEP) {
-        const chunk = order.slice(i, i + STEP);
+        const slice = order.slice(i, i + STEP);
         for (const p of pairs) {
-          if (this.refs[p.tl]) continue; // the site provides this language
-          await SM.T.prefetchGroups(chunk, p.sl, p.tl);
+          // the site provides this language: translate only the lines it leaves empty
+          const part = this.refs[p.tl] ? slice.filter((g) => g.some((k) => !this.siteText(p.tl, cues[k]))) : slice;
+          if (!part.length) continue;
+          await SM.T.prefetchGroups(part.map((g) => g.map((k) => cues[k].text)), p.sl, p.tl);
           if (gen !== this.preGen) return;
         }
         if (this.view && (this.view.top == null || this.view.bottom == null)) this.redraw();
@@ -604,7 +679,8 @@
         autoPause: autoPause != null ? autoPause : SM.settings.autoPause,
         transDisplay: SM.settings.transDisplay,
         speed: this.v.playbackRate,
-        info: lang + ' · ' + src + (this.refs && this.refs.uk ? ' · UA з сайту' : SM.T.lastEngine === 'builtin' ? ' · офлайн' : ''),
+        ukSrc: this.trackLang === 'uk' ? '' : this.refs && this.refs.uk ? 'site' : 'mt',
+        info: lang + ' · ' + src + (this.refs && this.refs.uk ? '' : SM.T.lastEngine === 'builtin' ? ' · офлайн' : ''),
       });
     }
 
@@ -665,6 +741,7 @@
         onRepeat: () => this.repeat(),
         onToggleAutoPause: () => this.toggleAutoPause(),
         onCycleTrans: () => this.cycleTrans(),
+        onToggleSiteSubs: () => this.toggleSiteSubs(),
         onSpeed: () => this.cycleSpeed(),
         onTogglePanel: () => this.togglePanel(),
         onOpenDashboard: () => SM.send({ type: 'openDashboard', hash: '#dictionary' }),

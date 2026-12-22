@@ -31,6 +31,7 @@
 .side button{background:rgba(20,22,30,.8);padding:5px 6px;font-size:12px}
 .side button:hover,.toolbar button:hover,.tip button:hover{background:rgba(255,255,255,.22)}
 .toolbar{position:absolute;top:10px;right:10px;display:flex;gap:4px;align-items:center;background:rgba(18,20,28,.86);padding:5px;border-radius:11px;pointer-events:auto;opacity:0;transform:translateY(-4px);transition:opacity .2s,transform .2s;box-shadow:0 4px 18px rgba(0,0,0,.35)}
+.line.trans.mt::before{content:'≈ ';opacity:.6}
 .toolbar.show,.toolbar:hover{opacity:1;transform:none}
 .toolbar .on{background:#3b82f6;color:#fff}
 .toolbar .brand{font:700 12px/1 "Segoe UI",Arial,sans-serif;color:#9ecbff;padding:0 6px 0 4px;letter-spacing:.3px}
@@ -125,13 +126,14 @@
       this.info = el('span', 'info', '');
       this.bAuto = btn('⏸ Авто', 'Автопауза після кожної репліки (Q)', () => h.onToggleAutoPause());
       this.bTrans = btn('👁 UA', 'Переклад: показати / розмити / сховати (H)', () => h.onCycleTrans());
+      this.bSrc = btn('UA: переклад', 'Звідки береться українська: субтитри сайту чи переклад', () => h.onToggleSiteSubs());
       this.bSpeed = btn('1×', 'Швидкість відтворення', () => h.onSpeed());
       this.toolbar.append(
         el('span', 'brand', 'SubtitlesMe'), this.info,
         btn('⏮', 'Попередня репліка (A)', () => h.onPrev()),
         btn('↻', 'Повторити репліку (S)', () => h.onRepeat()),
         btn('⏭', 'Наступна репліка (D)', () => h.onNext()),
-        this.bAuto, this.bTrans, this.bSpeed,
+        this.bAuto, this.bTrans, this.bSrc, this.bSpeed,
         btn('☰', 'Транскрипт (R)', () => h.onTogglePanel()),
         btn('📚', 'Особистий кабінет', () => h.onOpenDashboard()),
         btn('✕', 'Сховати SubtitlesMe для цього відео', () => h.onHide()),
@@ -217,7 +219,10 @@
       this.render(this.state);
     }
 
-    setToolbar({ autoPause, transDisplay, speed, info }) {
+    setToolbar({ autoPause, transDisplay, speed, info, ukSrc }) {
+      this.bSrc.style.display = ukSrc ? '' : 'none';
+      this.bSrc.textContent = ukSrc === 'site' ? 'UA: субтитри' : 'UA: переклад';
+      this.bSrc.classList.toggle('on', ukSrc === 'site');
       this.bAuto.classList.toggle('on', !!autoPause);
       this.bTrans.textContent = transDisplay === 'show' ? '👁 UA' : transDisplay === 'blur' ? '◌ UA' : '⊘ UA';
       this.bSpeed.textContent = (speed || 1) + '×';
@@ -325,7 +330,8 @@
       if (S.origDisplay === 'hide') this.orig.classList.add('hide');
 
       // bottom line (translation / main)
-      this.trans.className = 'line trans' + (st.bottomMain ? ' main' : '');
+      this.trans.className = 'line trans' + (st.bottomMain ? ' main' : '') + (st.bottomMt ? ' mt' : '');
+      this.trans.title = st.bottomMt ? 'Цієї фрази немає в українських субтитрах — показано переклад' : '';
       this.trans.textContent = st.bottom || (st.bottomPending ? '…' : '');
       if (!st.bottom && st.bottomPending) this.trans.classList.add('pending');
       if (!st.bottomMain) {

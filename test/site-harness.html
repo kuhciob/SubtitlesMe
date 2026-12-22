@@ -1,0 +1,62 @@
+<!DOCTYPE html>
+<html lang="uk">
+<head><meta charset="utf-8"><title>SubtitlesMe — fake YouTube / Netflix</title>
+<style>body{margin:0;background:#111}#movie_player{position:relative;width:860px;height:484px;background:#000;margin:20px}video{width:100%;height:100%}.player-timedtext{position:absolute;left:0;right:0;bottom:8%;text-align:center;color:#fff;font-size:22px}</style>
+<script src="mock-chrome.js"></script></head>
+<body><div id="movie_player" class="html5-video-player"><video id="video" muted></video></div>
+<script>
+/* ?site=netflix[&uk=lazy|none|image] or ?site=youtube&v=TEST[&uk=named|none].
+   Loads the content scripts with the hostname replaced, on top of fake player APIs. */
+(async () => {
+  const q = new URLSearchParams(location.search), site = q.get('site') || 'netflix', ukMode = q.get('uk') || 'lazy';
+  // the Ukrainian track splits phrases differently: cue 2 covers EN 2+3, and EN 5 has no counterpart
+  const EN = [[1, 4, 'Hi there! Welcome.'], [4.5, 6, 'I reckon we should leave'], [6, 8, 'before it gets dark.'], [8.5, 12, 'Where are my keys?'], [12.5, 16, 'Knock, knock.'], [16.5, 40, 'It is raining outside.']];
+  const UK = [[1.1, 4, 'Привіт! Ласкаво просимо.'], [4.5, 7, 'Гадаю, час іти, поки не стемніло.'], [8.4, 12, 'Де мої ключі?'], [16.6, 40, 'Надворі дощ, їй-богу.']];
+  const v = document.getElementById('video');
+  const c = document.createElement('canvas'); c.width = 320; c.height = 180;
+  const g = c.getContext('2d'); setInterval(() => { g.fillStyle = `hsl(${v.currentTime * 20 % 360},40%,25%)`; g.fillRect(0, 0, 320, 180); }, 60);
+  v.srcObject = c.captureStream(20); v.play();
+  const log = (window.__log = []);
+  const tt = (l) => '<?xml version="1.0"?><tt xmlns="http://www.w3.org/ns/ttml" xmlns:ttp="http://www.w3.org/ns/ttml#parameter" ttp:tickRate="10000000"><body><div>' + l.map(([s, e, t]) => `<p begin="${s * 1e7}t" end="${e * 1e7}t">${t}</p>`).join('') + '</div></body></tt>';
+  const j3 = (l) => JSON.stringify({ events: l.map(([s, e, t]) => ({ tStartMs: s * 1000, dDurationMs: (e - s) * 1000, segs: [{ utf8: t }] })) });
+  const real = window.fetch;
+  window.fetch = window.__rawFetch = async (u) => {
+    u = String(u.url || u); 
+    if (/nflx/.test(u)) { log.push('fetch ' + u); return new Response(tt(/uk/.test(u) ? UK : EN)); }
+    if (/timedtext/.test(u)) {
+      log.push('fetch ' + u); const p = new URL(u, location.href).searchParams;
+      if (!p.get('pot')) return new Response('');
+      if (p.get('lang') === 'en') return new Response(j3(EN));
+      return new Response(p.get('lang') === 'uk-UA' && p.get('name') === 'Fan subs' && ukMode === 'named' ? j3(UK) : '');
+    }
+    return real(u);
+  };
+  const host = site === 'youtube' ? 'www.youtube.com' : 'www.netflix.com';
+  if (site === 'netflix') {
+    const T = [{ trackId: 'T:0', isNoneTrack: true, bcp47: null }, { trackId: 'T:en', bcp47: 'en', rawTrackType: 'subtitles' }];
+    if (ukMode !== 'none') T.push({ trackId: 'T:uk', bcp47: 'uk', rawTrackType: 'subtitles', isImageBased: ukMode === 'image' });
+    let cur = T[1];
+    const state = { videoPlayer: { cadmiumPlayerRepository: { playersById: { 'watch-1': { a: { list: [{ type: 'timedtext', trackId: 'T:en', urls: [{ url: 'https://nflx/en' }] }] } } } } } };
+    const p = { getMovieId: () => 777, getTimedTextTrackList: () => T, getTimedTextTrack: () => cur, seek: (ms) => log.push('seek ' + ms),
+      setTimedTextTrack: async (t) => { log.push('set ' + t.trackId); cur = t; if (t.trackId === 'T:uk') setTimeout(() => state.videoPlayer.cadmiumPlayerRepository.playersById['watch-1'].a.list.push({ type: 'timedtext', trackId: 'T:uk', urls: [{ url: 'https://nflx/uk' }] }), 600); } };
+    window.netflix = { appContext: { state: { playerApp: { getAPI: () => ({ videoPlayer: { getAllPlayerSessionIds: () => ['motion-1', 'watch-1'], getVideoPlayerBySessionId: () => p } }), getState: () => state } } } };
+    const box = document.createElement('div'); box.className = 'player-timedtext';
+    const inner = document.createElement('div'); inner.className = 'player-timedtext-text-container'; box.appendChild(inner);
+    document.getElementById('movie_player').appendChild(box);
+    setInterval(() => { const l = (cur.trackId === 'T:uk' ? UK : EN).find(([s, e]) => v.currentTime >= s && v.currentTime < e); const t = l ? l[2] : ''; if (inner.textContent !== t) inner.textContent = t; }, 80);
+  } else {
+    const id = q.get('v');
+    const base = `${location.origin}/api/timedtext?v=${id}&signature=S`;
+    const tracks = [{ baseUrl: base + '&lang=en&kind=asr', languageCode: 'en', kind: 'asr' }];
+    if (ukMode === 'named') tracks.push({ baseUrl: base + '&lang=uk-UA&name=Fan+subs', languageCode: 'uk-UA' });
+    document.getElementById('movie_player').getPlayerResponse = () => ({ videoDetails: { videoId: id }, captions: { playerCaptionsTracklistRenderer: { captionTracks: tracks } } });
+    setTimeout(() => window.fetch(`${base}&lang=en&kind=asr&fmt=json3&pot=TOKEN&c=WEB`), 1200);
+  }
+  for (const f of ['inject', 'util', 'parsers', 'sources', 'overlay', 'main']) {
+    let s = await (await real('../content/' + f + '.js', { cache: 'reload' })).text();
+    s = s.replaceAll('location.hostname', JSON.stringify(host));
+    if (f !== 'inject') s = s.replace(/(?<![\w.])fetch\(/g, '__rawFetch(');
+    (0, eval)(s);
+  }
+})();
+</script></body></html>

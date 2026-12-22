@@ -22,11 +22,12 @@
       if (k !== this.page) { this.page = k; this.tracks.clear(); this.activeKey = null; this.version++; }
     }
 
-    addCapture(url, text, passive) {
+    addCapture(url, text, passive, lang) {
       this.checkPage();
       const cues = SM.parseSubtitles(text);
       if (!cues.length) return;
-      const key = this.trackKey(url);
+      // Netflix file addresses say nothing about the title or language: identify a file by its content
+      const key = SM.isNetflix ? 'nf|' + cues.length + '|' + cues[0].start.toFixed(2) + '|' + cues[0].text.slice(0, 40) + '|' + cues[cues.length - 1].text.slice(0, 40) : this.trackKey(url);
       let tr = this.tracks.get(key);
       if (!tr) {
         let v = '', ytLang = '', tlang = '', hint = '';
@@ -49,6 +50,7 @@
         if (inRange >= 8 && same / cues.length < 0.3) { tr.cues = []; tr.seen = new Set(); }
       }
       tr.url = url;
+      if (lang) tr.hint = lang;
       let added = 0;
       for (const c of cues) {
         const id = c.start.toFixed(2) + '|' + c.text;
@@ -57,13 +59,13 @@
       if (added) {
         tr.cues = SM.normalizeCues(tr.cues);
         tr.script = SM.detectScript(tr.cues.slice(0, 120).map((c) => c.text).join(' '));
-        // language usable as a reference track (never machine auto-translations)
-        tr.refLang = tr.tlang ? null
-          : tr.script === 'uk' ? 'uk'
-          : tr.script === 'latin' && (tr.ytLang === 'en' || tr.hint === 'en') ? 'en'
-          : null;
       }
-      if (!passive || !this.activeKey) { this.activeKey = key; tr.passive = false; }
+      // language usable as a reference track (never machine auto-translations)
+      tr.refLang = tr.tlang ? null
+        : tr.script === 'uk' || (tr.script === 'cyr' && (tr.ytLang === 'uk' || tr.hint === 'uk')) ? 'uk'
+        : tr.script === 'latin' && (tr.ytLang === 'en' || tr.hint === 'en') ? 'en'
+        : null;
+      if (!passive || (!this.activeKey && lang !== 'uk')) { this.activeKey = key; tr.passive = false; }
       this.version++;
     }
 
